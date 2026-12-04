@@ -50,8 +50,68 @@ export interface UserProfile {
 
 // --- API helpers ---
 
-export async function login(email: string, password: string): Promise<AuthTokens> {
-  const res = await api.post<ApiResponse<AuthTokens>>('/auth/login', { email, password })
+export interface TotpChallenge {
+  totp_required: true
+  challenge_token: string
+  expires_in: number
+}
+
+export function isTotpChallenge(result: AuthTokens | TotpChallenge): result is TotpChallenge {
+  return (result as TotpChallenge).totp_required === true
+}
+
+export async function login(email: string, password: string): Promise<AuthTokens | TotpChallenge> {
+  const res = await api.post<ApiResponse<AuthTokens | TotpChallenge>>('/auth/login', { email, password })
+  return res.data.data
+}
+
+export async function verifyLoginTotp(
+  challengeToken: string,
+  secondFactor: { code: string } | { recovery_code: string },
+): Promise<AuthTokens> {
+  const res = await api.post<ApiResponse<AuthTokens>>('/auth/login/totp', {
+    challenge_token: challengeToken,
+    ...secondFactor,
+  })
+  return res.data.data
+}
+
+// --- TOTP two-factor management ---
+
+export interface TotpStatus {
+  enabled: boolean
+  enabled_at: string | null
+  recovery_codes_remaining: number
+  available: boolean
+}
+
+export interface TotpSetupResult {
+  secret: string
+  otpauth_url: string
+  qr_code: string
+}
+
+export async function getTotpStatus(): Promise<TotpStatus> {
+  const res = await api.get<ApiResponse<TotpStatus>>('/auth/totp')
+  return res.data.data
+}
+
+export async function setupTotp(password: string): Promise<TotpSetupResult> {
+  const res = await api.post<ApiResponse<TotpSetupResult>>('/auth/totp/setup', { password })
+  return res.data.data
+}
+
+export async function enableTotp(code: string): Promise<{ recovery_codes: string[] }> {
+  const res = await api.post<ApiResponse<{ recovery_codes: string[] }>>('/auth/totp/enable', { code })
+  return res.data.data
+}
+
+export async function disableTotp(secondFactor: { code?: string; recovery_code?: string }): Promise<void> {
+  await api.post('/auth/totp/disable', secondFactor)
+}
+
+export async function regenerateRecoveryCodes(code: string): Promise<{ recovery_codes: string[] }> {
+  const res = await api.post<ApiResponse<{ recovery_codes: string[] }>>('/auth/totp/recovery-codes', { code })
   return res.data.data
 }
 
@@ -136,4 +196,18 @@ export async function getOAuthIdentities(): Promise<OAuthIdentity[]> {
 
 export async function unlinkOAuth(provider: string): Promise<void> {
   await api.delete(`/auth/oauth/${provider}`)
+}
+
+// Authorizes the OAuth link flow. Accounts with two-factor authentication must
+// pass a second factor here first, because a linked identity signs in without
+// being challenged by TOTP.
+export async function prepareOAuthLink(
+  provider: string,
+  secondFactor: { code?: string; recovery_code?: string },
+): Promise<{ required: boolean; expires_in?: number }> {
+  const res = await api.post<ApiResponse<{ required: boolean; expires_in?: number }>>(
+    `/auth/oauth/${provider}/link/prepare`,
+    secondFactor,
+  )
+  return res.data.data
 }

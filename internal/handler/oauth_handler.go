@@ -25,21 +25,25 @@ import (
 	"github.com/atbeta/picfast/internal/service/oauth"
 	"github.com/atbeta/picfast/internal/sqlc"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
-	oauthStateCookie    = "oauth_state"
-	oauthLinkUserCookie = "oauth_link_user"
-	oauthPKCECookie     = "oauth_pkce"
-	oauthRefreshCookie  = "picfast_refresh"
-	oauthStateTTL       = 15 * time.Minute
-	oauthRedirectBase   = "/console"
+	oauthStateCookie     = "oauth_state"
+	oauthLinkUserCookie  = "oauth_link_user"
+	oauthLinkTOTPCookie  = "oauth_link_totp"
+	oauthPKCECookie      = "oauth_pkce"
+	oauthRefreshCookie   = "picfast_refresh"
+	oauthStateTTL        = 15 * time.Minute
+	oauthLinkTOTPAuthTTL = 5 * time.Minute
+	oauthRedirectBase    = "/console"
 )
 
 var errAccountDisabled = errors.New("user account is not active")
+var errTOTPLinkBlocked = errors.New("totp-enabled account cannot be auto-linked")
 var errOAuthRegistrationDisabled = errors.New("oauth registration is disabled")
 
 type OAuthHandler struct {
@@ -269,6 +273,11 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, h.loginErrorURL(r, "registration_disabled"), http.StatusFound)
 			return
 		}
+		if errors.Is(err, errTOTPLinkBlocked) {
+			picmetrics.ObserveAuthAttempt("oauth", "denied", "totp_link_blocked")
+			http.Redirect(w, r, h.loginErrorURL(r, "totp_link_blocked"), http.StatusFound)
+			return
+		}
 		picmetrics.ObserveAuthAttempt("oauth", "error", "user_lookup_failed")
 		http.Redirect(w, r, h.loginErrorURL(r, "user_lookup_failed"), http.StatusFound)
 		return
@@ -319,12 +328,101 @@ func (h *OAuthHandler) handleLink(w http.ResponseWriter, r *http.Request, userID
 	http.Redirect(w, r, h.settingsURL(r), http.StatusFound)
 }
 
+type prepareLinkRequest struct {
+	Code         string `json:"code"`
+	RecoveryCode string `json:"recovery_code"`
+}
+
+// PrepareLink authorizes the OAuth link flow for accounts that have TOTP
+// enabled. Linking attaches a new sign-in path that is never challenged by the
+// second factor, so it must not be reachable with an access token alone.
+func (h *OAuthHandler) PrepareLink(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(domain.ContextKeyUserID).(int64)
+	if !ok {
+		Fail(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+
+	row, err := h.db.GetUserTOTP(r.Context(), userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		Fail(w, http.StatusInternalServerError, "failed to read two-factor status")
+		return
+	}
+	if err != nil || !row.EnabledAt.Valid {
+		// No second factor on this account: linking needs no authorization.
+		Success(w, map[string]any{"required": false})
+		return
+	}
+
+	var req prepareLinkRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		Fail(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	usedRecovery, verr := verifyTOTPSecondFactor(
+		r.Context(), h.db, h.config.SecretKeyBytes(), userID,
+		strings.TrimSpace(req.Code), strings.TrimSpace(req.RecoveryCode),
+	)
+	if verr != nil {
+		switch {
+		case errors.Is(verr, errTOTPLocked):
+			picmetrics.ObserveAuthAttempt("oauth", "denied", "totp_locked")
+			Fail(w, http.StatusTooManyRequests, "too many failed attempts")
+		case errors.Is(verr, errTOTPUnavailable):
+			picmetrics.ObserveAuthAttempt("oauth", "error", "totp_unavailable")
+			Fail(w, http.StatusInternalServerError, "two-factor verification unavailable")
+		default:
+			picmetrics.ObserveAuthAttempt("oauth", "error", "totp_invalid")
+			Fail(w, http.StatusBadRequest, "invalid verification code")
+		}
+		return
+	}
+
+	expiresAt := time.Now().Add(oauthLinkTOTPAuthTTL)
+	http.SetCookie(w, &http.Cookie{
+		Name:     oauthLinkTOTPCookie,
+		Value:    signLinkTOTPAuthorization(userID, expiresAt, h.stateSecret()),
+		Path:     "/api/v1/auth/oauth",
+		MaxAge:   int(oauthLinkTOTPAuthTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   requestIsSecure(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	if usedRecovery {
+		writeAuditLog(h.db, r, "user.totp.recovery_code_used", "user", strconv.FormatInt(userID, 10), "", nil)
+	}
+	Success(w, map[string]any{"required": true, "expires_in": int(oauthLinkTOTPAuthTTL.Seconds())})
+}
+
 func (h *OAuthHandler) Link(w http.ResponseWriter, r *http.Request) {
 	providerID := chi.URLParam(r, "provider")
 	userID, ok := r.Context().Value(domain.ContextKeyUserID).(int64)
 	if !ok {
 		Fail(w, http.StatusUnauthorized, "authentication required")
 		return
+	}
+
+	// Accounts with TOTP enabled must have passed a second factor through
+	// PrepareLink first; otherwise a stolen access token could permanently
+	// attach a sign-in path that bypasses two-factor authentication.
+	if row, qErr := h.db.GetUserTOTP(r.Context(), userID); qErr != nil && !errors.Is(qErr, pgx.ErrNoRows) {
+		Fail(w, http.StatusInternalServerError, "failed to read two-factor status")
+		return
+	} else if qErr == nil && row.EnabledAt.Valid {
+		authorized := false
+		if c, cErr := r.Cookie(oauthLinkTOTPCookie); cErr == nil {
+			if uid, ok := verifyLinkTOTPAuthorization(c.Value, h.stateSecret(), time.Now()); ok && uid == userID {
+				authorized = true
+			}
+		}
+		if !authorized {
+			picmetrics.ObserveAuthAttempt("oauth", "denied", "totp_required")
+			slog.Warn("oauth link: second factor required", "user_id", userID, "provider", providerID)
+			http.Redirect(w, r, h.settingsErrorURL(r, "totp_required"), http.StatusFound)
+			return
+		}
 	}
 
 	provider, err := h.loadProvider(r.Context(), providerID)
@@ -479,6 +577,15 @@ func (h *OAuthHandler) findOrCreateUser(r *http.Request, providerID string, iden
 		if err == nil && emailUser.ID > 0 {
 			if emailUser.Status != int16(domain.UserStatusActive) {
 				return sqlc.User{}, errAccountDisabled
+			}
+			// Accounts with TOTP enabled must not gain new sign-in paths
+			// implicitly: linking has to happen explicitly from the account page.
+			row, qErr := h.db.GetUserTOTP(ctx, emailUser.ID)
+			if qErr != nil && !errors.Is(qErr, pgx.ErrNoRows) {
+				return sqlc.User{}, fmt.Errorf("lookup totp status: %w", qErr)
+			}
+			if qErr == nil && row.EnabledAt.Valid {
+				return sqlc.User{}, errTOTPLinkBlocked
 			}
 			if _, err := h.db.CreateUserIdentity(ctx, sqlc.CreateUserIdentityParams{
 				UserID:          emailUser.ID,
@@ -761,6 +868,54 @@ func verifySignedLinkUserID(signedValue, secret string) (int64, bool) {
 	return uid, true
 }
 
+// signLinkTOTPAuthorization records that userID passed a second factor, so the
+// browser redirect that starts an OAuth link flow cannot be driven by a stolen
+// access token alone. The expiry is part of the signed payload, so it holds
+// even if the client keeps the cookie longer than its Max-Age.
+func signLinkTOTPAuthorization(userID int64, expiresAt time.Time, secret string) string {
+	payload := fmt.Sprintf("linktotp:%d:%d", userID, expiresAt.Unix())
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func verifyLinkTOTPAuthorization(signedValue, secret string, now time.Time) (int64, bool) {
+	parts := strings.SplitN(signedValue, ".", 2)
+	if len(parts) != 2 {
+		return 0, false
+	}
+	payload := parts[0]
+	sig := parts[1]
+
+	if !strings.HasPrefix(payload, "linktotp:") {
+		return 0, false
+	}
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
+		return 0, false
+	}
+
+	fields := strings.Split(strings.TrimPrefix(payload, "linktotp:"), ":")
+	if len(fields) != 2 {
+		return 0, false
+	}
+	uid, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	expiresAt, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	if now.Unix() > expiresAt {
+		return 0, false
+	}
+	return uid, true
+}
+
 func setRefreshTokenCookie(w http.ResponseWriter, r *http.Request, token string, maxAge time.Duration) {
 	if token == "" {
 		return
@@ -809,6 +964,15 @@ func clearOAuthState(w http.ResponseWriter, r *http.Request) {
 	})
 	http.SetCookie(w, &http.Cookie{
 		Name:     oauthPKCECookie,
+		Value:    "",
+		Path:     "/api/v1/auth/oauth",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   requestIsSecure(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name:     oauthLinkTOTPCookie,
 		Value:    "",
 		Path:     "/api/v1/auth/oauth",
 		MaxAge:   -1,

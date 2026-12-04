@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react'
-import type { RegisterResult, UserProfile } from './auth'
+import type { AuthTokens, RegisterResult, TotpChallenge, UserProfile } from './auth'
 import * as authApi from './auth'
 import { logError } from './error-handler'
 
@@ -7,7 +7,8 @@ interface AuthContextValue {
   user: UserProfile | null
   isLoading: boolean
   isAuthenticated: boolean
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<AuthTokens | TotpChallenge>
+  verifyTotp: (challengeToken: string, secondFactor: { code: string } | { recovery_code: string }) => Promise<void>
   register: (email: string, password: string, name: string, language?: string) => Promise<RegisterResult>
   logout: () => Promise<void>
   updateProfile: (data: { name?: string; password?: string; settings?: Record<string, unknown> }) => Promise<void>
@@ -62,7 +63,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (email: string, password: string) => {
     setIsLoading(true)
     try {
-      const tokens = await authApi.login(email, password)
+      const result = await authApi.login(email, password)
+      if (authApi.isTotpChallenge(result)) {
+        return result
+      }
+      authApi.saveTokens(result)
+      const profile = await authApi.getProfile()
+      setUser(profile)
+      return result
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  const verifyTotp = useCallback(async (challengeToken: string, secondFactor: { code: string } | { recovery_code: string }) => {
+    setIsLoading(true)
+    try {
+      const tokens = await authApi.verifyLoginTotp(challengeToken, secondFactor)
       authApi.saveTokens(tokens)
       const profile = await authApi.getProfile()
       setUser(profile)
@@ -105,11 +122,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       isAuthenticated: !!user,
       login,
+      verifyTotp,
       register,
       logout,
       updateProfile,
     }),
-    [user, isLoading, login, register, logout, updateProfile],
+    [user, isLoading, login, verifyTotp, register, logout, updateProfile],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

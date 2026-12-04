@@ -47,6 +47,17 @@ type AuditLog struct {
 	CreatedAt    time.Time       `json:"created_at"`
 }
 
+type AuthChallenge struct {
+	ID         int64              `json:"id"`
+	UserID     int64              `json:"user_id"`
+	TokenHash  string             `json:"token_hash"`
+	Purpose    string             `json:"purpose"`
+	Attempts   int32              `json:"attempts"`
+	ExpiresAt  time.Time          `json:"expires_at"`
+	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt  time.Time          `json:"created_at"`
+}
+
 type EmailVerificationToken struct {
 	ID        int64              `json:"id"`
 	UserID    int64              `json:"user_id"`
@@ -223,6 +234,25 @@ type UserIdentity struct {
 	ProviderSubject string    `json:"provider_subject"`
 	Email           string    `json:"email"`
 	LinkedAt        time.Time `json:"linked_at"`
+}
+
+type UserRecoveryCode struct {
+	ID        int64              `json:"id"`
+	UserID    int64              `json:"user_id"`
+	CodeHash  string             `json:"code_hash"`
+	UsedAt    pgtype.Timestamptz `json:"used_at"`
+	CreatedAt time.Time          `json:"created_at"`
+}
+
+type UserTotp struct {
+	UserID           int64              `json:"user_id"`
+	SecretCiphertext []byte             `json:"secret_ciphertext"`
+	EnabledAt        pgtype.Timestamptz `json:"enabled_at"`
+	LastUsedStep     pgtype.Int8        `json:"last_used_step"`
+	FailedAttempts   int32              `json:"failed_attempts"`
+	LastFailedAt     pgtype.Timestamptz `json:"last_failed_at"`
+	CreatedAt        time.Time          `json:"created_at"`
+	UpdatedAt        time.Time          `json:"updated_at"`
 }
 
 type Webhook struct {

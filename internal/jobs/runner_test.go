@@ -182,3 +182,40 @@ func TestRunOnceDoesNotSpinOnStuckDelivery(t *testing.T) {
 		t.Fatalf("stuck delivery status = %q, want pending", status)
 	}
 }
+
+func TestCleanupDeletesOldAuthChallenges(t *testing.T) {
+	pool, q := testutil.SetupDB(t)
+	ctx := context.Background()
+
+	group := testutil.SeedDefaultGroup(t, q)
+	user := testutil.SeedUser(t, q, group.ID, "u@example.com", "password123", "user")
+
+	// old challenge (expired 2 days ago) — should be deleted
+	if _, err := pool.Exec(ctx,
+		"INSERT INTO auth_challenges (user_id, token_hash, purpose, expires_at) VALUES ($1, $2, 'login_totp', NOW() - INTERVAL '2 days')",
+		user.ID, "oldhash"); err != nil {
+		t.Fatalf("insert old challenge: %v", err)
+	}
+	// fresh challenge — should survive
+	if _, err := pool.Exec(ctx,
+		"INSERT INTO auth_challenges (user_id, token_hash, purpose, expires_at) VALUES ($1, $2, 'login_totp', NOW() + INTERVAL '5 minutes')",
+		user.ID, "freshhash"); err != nil {
+		t.Fatalf("insert fresh challenge: %v", err)
+	}
+
+	runner := NewRunner(q, pool, testRunnerConfig(t))
+	rep := runner.Cleanup(ctx)
+	if rep.Error != "" {
+		t.Fatalf("cleanup error = %q", rep.Error)
+	}
+	if rep.Counts["auth_challenges_deleted"] != 1 {
+		t.Fatalf("auth_challenges_deleted = %v, want 1 (counts=%v)", rep.Counts["auth_challenges_deleted"], rep.Counts)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM auth_challenges").Scan(&n); err != nil {
+		t.Fatalf("count challenges: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("remaining challenges = %d, want 1", n)
+	}
+}

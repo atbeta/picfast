@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { z } from 'zod/v4'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
-import { resendVerification } from '../../lib/auth'
+import { isTotpChallenge, resendVerification } from '../../lib/auth'
 import { useAuth } from '../../lib/auth-context'
 import { getSiteConfig } from '../../lib/site-config'
 
@@ -30,10 +30,14 @@ function mapLoginApiMessage(raw: string | undefined, t: TFunction): string {
 
 export function LoginPage() {
   const { t, i18n } = useTranslation()
-  const { login } = useAuth()
+  const { login, verifyTotp } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [serverError, setServerError] = useState('')
+  const [totpChallenge, setTotpChallenge] = useState<string | null>(null)
+  const [totpCode, setTotpCode] = useState('')
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false)
+  const [totpSubmitting, setTotpSubmitting] = useState(false)
   const [resendState, setResendState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const isVerificationPendingUrl = searchParams.get('verification') === 'pending'
   const [loginFailedVerification, setLoginFailedVerification] = useState(false)
@@ -78,7 +82,13 @@ export function LoginPage() {
     setServerError('')
     setResendState('idle')
     try {
-      await login(data.email, data.password)
+      const result = await login(data.email, data.password)
+      if (isTotpChallenge(result)) {
+        setTotpChallenge(result.challenge_token)
+        setTotpCode('')
+        setUseRecoveryCode(false)
+        return
+      }
       navigate('/console', { replace: true })
     } catch (err: unknown) {
       const raw = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
@@ -97,6 +107,36 @@ export function LoginPage() {
       setResendState('success')
     } catch {
       setResendState('error')
+    }
+  }
+
+  const onTotpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!totpChallenge || !totpCode.trim()) return
+    setServerError('')
+    setTotpSubmitting(true)
+    try {
+      const factor = useRecoveryCode ? { recovery_code: totpCode.trim() } : { code: totpCode.trim() }
+      await verifyTotp(totpChallenge, factor)
+      navigate('/console', { replace: true })
+    } catch (err: unknown) {
+      const raw = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      const key = raw?.trim().toLowerCase()
+      if (key === 'invalid or expired challenge') {
+        setTotpChallenge(null)
+        setTotpCode('')
+        setServerError(t('auth.totpChallengeExpired'))
+      } else if (key === 'too many failed attempts') {
+        setServerError(t('auth.totpLocked'))
+      } else if (key === 'two-factor verification unavailable') {
+        setServerError(t('auth.totpUnavailable'))
+      } else if (key === 'account is frozen') {
+        setServerError(t('auth.accountFrozen'))
+      } else {
+        setServerError(t('auth.totpInvalidCode'))
+      }
+    } finally {
+      setTotpSubmitting(false)
     }
   }
 
@@ -168,7 +208,59 @@ export function LoginPage() {
         </div>
       )}
 
-      {showEmailForm && (
+      {totpChallenge && (
+        <form onSubmit={onTotpSubmit} className="mt-6 space-y-4">
+          <p className="text-sm text-muted-foreground">{t('auth.totpStepDesc')}</p>
+          <div>
+            <label htmlFor="totp-code" className="mb-1 block text-sm font-medium text-foreground">
+              {useRecoveryCode ? t('auth.totpRecoveryCodeLabel') : t('auth.totpCodeLabel')}
+            </label>
+            <input
+              id="totp-code"
+              type="text"
+              inputMode={useRecoveryCode ? 'text' : 'numeric'}
+              autoComplete="one-time-code"
+              autoFocus
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value)}
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition-colors duration-150 focus:border-primary focus:ring-1 focus:ring-primary/20"
+            />
+          </div>
+
+          {serverError && (
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {serverError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={totpSubmitting || !totpCode.trim()}
+            className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 shadow-sm cursor-pointer disabled:cursor-not-allowed"
+          >
+            {totpSubmitting ? t('auth.totpVerifying') : t('auth.totpVerify')}
+          </button>
+
+          <div className="flex items-center justify-between text-sm">
+            <button
+              type="button"
+              onClick={() => { setUseRecoveryCode((v) => !v); setTotpCode(''); setServerError('') }}
+              className="text-primary hover:underline transition-colors"
+            >
+              {useRecoveryCode ? t('auth.totpUseAuthenticator') : t('auth.totpUseRecoveryCode')}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTotpChallenge(null); setTotpCode(''); setServerError('') }}
+              className="text-muted-foreground hover:underline transition-colors"
+            >
+              {t('auth.totpBackToPassword')}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showEmailForm && !totpChallenge && (
       <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
         <div>
           <label htmlFor="email" className="mb-1 block text-sm font-medium text-foreground">

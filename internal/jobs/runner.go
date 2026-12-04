@@ -189,6 +189,16 @@ func (r *Runner) cleanupLocked(ctx context.Context, rep *TaskReport) error {
 		}
 	}
 
+	if n, err := r.queries.DeleteOldAuthChallenges(ctx); err != nil {
+		slog.Warn("failed to clean old auth challenges", "error", err)
+		retErr = err
+	} else {
+		rep.Counts["auth_challenges_deleted"] = n
+		if n > 0 {
+			slog.Info("cleaned old auth challenges", "deleted", n)
+		}
+	}
+
 	if retentionDays := int32(r.cfg.AppSnapshot().AuditLogRetentionDays); retentionDays > 0 {
 		if n, err := r.queries.DeleteOldAuditLogs(ctx, retentionDays); err != nil {
 			slog.Warn("failed to clean old audit logs", "error", err)

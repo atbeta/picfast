@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/domain"
@@ -610,5 +611,152 @@ func freezeUser(t *testing.T, db *sqlc.Queries, user sqlc.User) {
 	})
 	if err != nil {
 		t.Fatalf("freeze user: %v", err)
+	}
+}
+
+func TestOAuthAutoLinkBlockedWhenTOTPEnabled(t *testing.T) {
+	pool, db := testutil.SetupDB(t)
+	cfg := testOAuthConfig()
+	jwtSvc := NewJWTService(&cfg.JWT)
+
+	group := testutil.SeedDefaultGroup(t, db)
+	user := testutil.SeedUser(t, db, group.ID, "totpuser@example.com", "password123", string(domain.RoleUser))
+
+	// Enabled TOTP row: ciphertext contents don't matter for the guard.
+	if _, err := pool.Exec(t.Context(),
+		"INSERT INTO user_totp (user_id, secret_ciphertext, enabled_at) VALUES ($1, $2, NOW())",
+		user.ID, []byte("irrelevant")); err != nil {
+		t.Fatalf("insert user_totp: %v", err)
+	}
+
+	h := &OAuthHandler{db: db, pool: pool, jwt: jwtSvc, config: cfg}
+
+	identity := oauth.Identity{
+		Subject:       "totp-blocked-subject",
+		Email:         "totpuser@example.com",
+		EmailVerified: true,
+		Name:          "TOTP User",
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", "/", nil)
+	_, err := h.findOrCreateUser(req, "keycloak", identity)
+	if !errors.Is(err, errTOTPLinkBlocked) {
+		t.Fatalf("expected errTOTPLinkBlocked, got %v", err)
+	}
+
+	// no identity must have been created
+	if _, err := db.GetUserIdentityByProviderSubject(t.Context(), sqlc.GetUserIdentityByProviderSubjectParams{
+		Provider:        "keycloak",
+		ProviderSubject: "totp-blocked-subject",
+	}); err == nil {
+		t.Fatal("identity must not be created when TOTP is enabled")
+	}
+}
+
+func TestOAuthLinkTOTPAuthorizationSignAndVerify(t *testing.T) {
+	secret := "test-link-totp-secret-32-bytes"
+	now := time.Now()
+
+	signed := signLinkTOTPAuthorization(42, now.Add(time.Minute), secret)
+	uid, ok := verifyLinkTOTPAuthorization(signed, secret, now)
+	if !ok || uid != 42 {
+		t.Fatalf("expected uid 42, got %d (ok=%v)", uid, ok)
+	}
+
+	if _, ok := verifyLinkTOTPAuthorization(signed, secret, now.Add(2*time.Minute)); ok {
+		t.Fatal("expired authorization must be rejected")
+	}
+	if _, ok := verifyLinkTOTPAuthorization(signed, "other-secret-32-bytes-value!!", now); ok {
+		t.Fatal("authorization signed with another secret must be rejected")
+	}
+	if _, ok := verifyLinkTOTPAuthorization(strings.Replace(signed, "linktotp:42", "linktotp:43", 1), secret, now); ok {
+		t.Fatal("tampered user id must be rejected")
+	}
+	// The plain link-user cookie must not pass as a second-factor authorization.
+	if _, ok := verifyLinkTOTPAuthorization(signSignedLinkUserID(42, secret), secret, now); ok {
+		t.Fatal("link user cookie must not be accepted as totp authorization")
+	}
+}
+
+func TestOAuthLinkRequiresSecondFactorWhenTOTPEnabled(t *testing.T) {
+	pool, db := testutil.SetupDB(t)
+	cfg := testOAuthConfig()
+	jwtSvc := NewJWTService(&cfg.JWT)
+
+	group := testutil.SeedDefaultGroup(t, db)
+	user := testutil.SeedUser(t, db, group.ID, "linktotp@example.com", "password123", string(domain.RoleAdmin))
+
+	// Enabled TOTP row: the ciphertext is never read by the gate.
+	if _, err := pool.Exec(t.Context(),
+		"INSERT INTO user_totp (user_id, secret_ciphertext, enabled_at) VALUES ($1, $2, NOW())",
+		user.ID, []byte("irrelevant")); err != nil {
+		t.Fatalf("insert user_totp: %v", err)
+	}
+
+	h := &OAuthHandler{db: db, pool: pool, jwt: jwtSvc, config: cfg}
+
+	linkReq := func() *http.Request {
+		req := newOAuthReq("GET", "/api/v1/auth/oauth/notconfigured/link")
+		return req.WithContext(context.WithValue(req.Context(), domain.ContextKeyUserID, user.ID))
+	}
+
+	// Without a verified second factor the flow must not start.
+	rec := httptest.NewRecorder()
+	h.Link(rec, linkReq())
+	if rec.Code != http.StatusFound {
+		t.Fatalf("expected redirect without second factor, got %d", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "oauth_error=totp_required") {
+		t.Fatalf("expected totp_required redirect, got %q", loc)
+	}
+
+	// With a valid authorization cookie the gate passes; the request then fails
+	// on the unconfigured provider, which proves the gate is no longer blocking.
+	authorized := linkReq()
+	authorized.AddCookie(&http.Cookie{
+		Name:  oauthLinkTOTPCookie,
+		Value: signLinkTOTPAuthorization(user.ID, time.Now().Add(time.Minute), h.stateSecret()),
+	})
+	rec2 := httptest.NewRecorder()
+	h.Link(rec2, authorized)
+	if rec2.Code == http.StatusFound && strings.Contains(rec2.Header().Get("Location"), "oauth_error=totp_required") {
+		t.Fatal("authorized request must pass the second-factor gate")
+	}
+	if rec2.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unconfigured provider after passing the gate, got %d", rec2.Code)
+	}
+
+	// An authorization issued for another user must not unlock this account.
+	other := linkReq()
+	other.AddCookie(&http.Cookie{
+		Name:  oauthLinkTOTPCookie,
+		Value: signLinkTOTPAuthorization(user.ID+1, time.Now().Add(time.Minute), h.stateSecret()),
+	})
+	rec3 := httptest.NewRecorder()
+	h.Link(rec3, other)
+	if loc := rec3.Header().Get("Location"); !strings.Contains(loc, "oauth_error=totp_required") {
+		t.Fatalf("authorization for another user must be rejected, got %q", loc)
+	}
+}
+
+func TestOAuthPrepareLinkWithoutTOTPNeedsNoSecondFactor(t *testing.T) {
+	pool, db := testutil.SetupDB(t)
+	cfg := testOAuthConfig()
+	jwtSvc := NewJWTService(&cfg.JWT)
+
+	group := testutil.SeedDefaultGroup(t, db)
+	user := testutil.SeedUser(t, db, group.ID, "nolinktotp@example.com", "password123", string(domain.RoleUser))
+
+	h := &OAuthHandler{db: db, pool: pool, jwt: jwtSvc, config: cfg}
+
+	req := newOAuthReq("POST", "/api/v1/auth/oauth/keycloak/link/prepare")
+	req = req.WithContext(context.WithValue(req.Context(), domain.ContextKeyUserID, user.ID))
+	rec := httptest.NewRecorder()
+	h.PrepareLink(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for an account without TOTP, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"required":false`) {
+		t.Fatalf("expected required:false, got %s", rec.Body.String())
 	}
 }

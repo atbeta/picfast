@@ -268,6 +268,7 @@ func New(
 	oauthCallbackLimiter := middleware.NewRateLimiter(5, time.Minute)
 	oauthLinkLimiter := middleware.NewRateLimiter(10, time.Minute)
 	jobsLimiter := middleware.NewRateLimiter(10, time.Minute)
+	totpManageLimiter := middleware.NewRateLimiter(10, time.Minute)
 	clientIPKey := func(r *http.Request) string {
 		return clientip.FromRequest(r)
 	}
@@ -351,6 +352,8 @@ func New(
 			r.Post("/reset-password", authHandler.ResetPassword)
 			r.With(middleware.RateLimit("login", loginLimiter, clientIPKey)).
 				Post("/login", authHandler.Login)
+			r.With(middleware.RateLimit("login", loginLimiter, clientIPKey)).
+				Post("/login/totp", authHandler.LoginTOTP)
 			r.Post("/refresh", authHandler.Refresh)
 
 			// OAuth
@@ -410,7 +413,20 @@ func New(
 			r.Post("/auth/logout", authHandler.Logout)
 			r.Put("/users/me", userHandler.UpdateProfile)
 
+			// Two-factor authentication (TOTP)
+			r.Get("/auth/totp", authHandler.GetTOTPStatus)
+			r.With(middleware.Admin, middleware.RateLimit("totp", totpManageLimiter, clientIPKey)).
+				Post("/auth/totp/setup", authHandler.SetupTOTP)
+			r.With(middleware.Admin, middleware.RateLimit("totp", totpManageLimiter, clientIPKey)).
+				Post("/auth/totp/enable", authHandler.EnableTOTP)
+			r.With(middleware.RateLimit("totp", totpManageLimiter, clientIPKey)).
+				Post("/auth/totp/disable", authHandler.DisableTOTP)
+			r.With(middleware.RateLimit("totp", totpManageLimiter, clientIPKey)).
+				Post("/auth/totp/recovery-codes", authHandler.RegenerateRecoveryCodes)
+
 			// OAuth link/unlink
+			r.With(middleware.RateLimit("oauth", oauthLinkLimiter, clientIPKey)).
+				Post("/auth/oauth/{provider}/link/prepare", oauthHandler.PrepareLink)
 			r.With(middleware.RateLimit("oauth", oauthLinkLimiter, clientIPKey)).
 				Get("/auth/oauth/{provider}/link", oauthHandler.Link)
 			r.With(middleware.RateLimit("oauth", oauthLinkLimiter, clientIPKey)).

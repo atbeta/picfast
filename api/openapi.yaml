@@ -254,6 +254,30 @@ paths:
               $ref: "#/components/schemas/LoginRequest"
       responses:
         "200":
+          description: OK. Either auth tokens, or a TOTP challenge when the account has two-factor authentication enabled.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AuthResponse"
+                  - $ref: "#/components/schemas/TotpChallengeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /auth/login/totp:
+    post:
+      tags: [auth]
+      summary: Complete the TOTP second step of a password login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginTotpRequest"
+      responses:
+        "200":
           description: OK
           content:
             application/json:
@@ -263,6 +287,143 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          description: Too many failed attempts
+
+  /auth/totp:
+    get:
+      tags: [auth]
+      summary: Get two-factor authentication status
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/totp/setup:
+    post:
+      tags: [auth]
+      summary: Start TOTP enrollment (admin only)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpSetupResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Two-factor authentication is already enabled
+
+  /auth/totp/enable:
+    post:
+      tags: [auth]
+      summary: Confirm TOTP enrollment (admin only)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+      responses:
+        "200":
+          description: OK. Returns the one-time recovery codes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpRecoveryCodesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /auth/totp/disable:
+    post:
+      tags: [auth]
+      summary: Disable two-factor authentication
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                recovery_code:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/OK"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: Too many failed attempts
+
+  /auth/totp/recovery-codes:
+    post:
+      tags: [auth]
+      summary: Regenerate recovery codes
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpRecoveryCodesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: Too many failed attempts
 
   /auth/refresh:
     post:
@@ -1772,6 +1933,64 @@ components:
           type: string
         password:
           type: string
+
+    TotpChallengeResponse:
+      type: object
+      properties:
+        totp_required:
+          type: boolean
+          example: true
+        challenge_token:
+          type: string
+        expires_in:
+          type: integer
+          example: 300
+
+    LoginTotpRequest:
+      type: object
+      required: [challenge_token]
+      properties:
+        challenge_token:
+          type: string
+        code:
+          type: string
+          description: 6-digit TOTP code. Exactly one of code / recovery_code must be set.
+        recovery_code:
+          type: string
+
+    TotpStatusResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        enabled_at:
+          type: string
+          format: date-time
+          nullable: true
+        recovery_codes_remaining:
+          type: integer
+        available:
+          type: boolean
+          description: True when the caller is an admin with a password and may enroll.
+
+    TotpSetupResponse:
+      type: object
+      properties:
+        secret:
+          type: string
+        otpauth_url:
+          type: string
+        qr_code:
+          type: string
+          description: PNG QR code as a data URL.
+
+    TotpRecoveryCodesResponse:
+      type: object
+      properties:
+        recovery_codes:
+          type: array
+          items:
+            type: string
 
     RefreshRequest:
       type: object

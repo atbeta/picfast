@@ -18,6 +18,7 @@ import (
 	"github.com/atbeta/picfast/internal/events"
 	picmetrics "github.com/atbeta/picfast/internal/metrics"
 	mailservice "github.com/atbeta/picfast/internal/service/mail"
+	totpservice "github.com/atbeta/picfast/internal/service/totp"
 	"github.com/atbeta/picfast/internal/sqlc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -261,6 +262,37 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		picmetrics.ObserveAuthAttempt("login", "error", "invalid_credentials")
 		h.auditAdminLogin(r, user, false, "invalid_credentials")
 		Fail(w, http.StatusUnauthorized, "invalid email or password")
+		return
+	}
+
+	if row, qErr := h.db.GetUserTOTP(r.Context(), user.ID); qErr != nil && !errors.Is(qErr, pgx.ErrNoRows) {
+		picmetrics.ObserveAuthAttempt("login", "error", "totp_lookup_failed")
+		Fail(w, http.StatusInternalServerError, "failed to generate tokens")
+		return
+	} else if qErr == nil && row.EnabledAt.Valid {
+		plain, tokenHash, err := GenerateRefreshToken()
+		if err != nil {
+			picmetrics.ObserveAuthAttempt("login", "error", "token_failed")
+			Fail(w, http.StatusInternalServerError, "failed to create login challenge")
+			return
+		}
+		expiresAt := time.Now().Add(totpservice.ChallengeTTL)
+		if _, err := h.db.CreateAuthChallenge(r.Context(), sqlc.CreateAuthChallengeParams{
+			UserID:    user.ID,
+			TokenHash: tokenHash,
+			Purpose:   totpservice.PurposeLoginTOTP,
+			ExpiresAt: expiresAt,
+		}); err != nil {
+			picmetrics.ObserveAuthAttempt("login", "error", "token_failed")
+			Fail(w, http.StatusInternalServerError, "failed to create login challenge")
+			return
+		}
+		picmetrics.ObserveAuthAttempt("login", "challenge", "totp_required")
+		Success(w, map[string]any{
+			"totp_required":   true,
+			"challenge_token": plain,
+			"expires_in":      int(totpservice.ChallengeTTL.Seconds()),
+		})
 		return
 	}
 

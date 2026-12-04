@@ -52,6 +52,10 @@ const AUDIT_ACTION_FILTER_CODES = [
   'user.register',
   'user.password_change',
   'user.password_reset',
+  'user.totp.enabled',
+  'user.totp.disabled',
+  'user.totp.recovery_codes_regenerated',
+  'user.totp.recovery_code_used',
 ] as const
 
 const AUDIT_RESOURCE_FILTER_CODES = [

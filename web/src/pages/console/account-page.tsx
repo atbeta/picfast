@@ -9,10 +9,11 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { HelpHint } from '@/components/help-hint'
 import { useAuth } from '@/lib/auth-context'
-import { getOAuthIdentities, unlinkOAuth, type OAuthIdentity } from '@/lib/auth'
+import { getOAuthIdentities, getTotpStatus, prepareOAuthLink, unlinkOAuth, type OAuthIdentity } from '@/lib/auth'
 import { getSiteConfig } from '@/lib/site-config'
 import { formatFileSize } from '@/lib/upload'
 import { extractErrorMessage } from '@/lib/error-handler'
+import { TotpSection } from './totp-section'
 
 const profileSchema = z.object({
   name: z.string().min(1),
@@ -33,6 +34,10 @@ export function AccountPage() {
   const [unlinkingProvider, setUnlinkingProvider] = useState<string | null>(null)
   const [siteConfig, setSiteConfig] = useState<Awaited<ReturnType<typeof getSiteConfig>> | null>(null)
   const [savingProfile, setSavingProfile] = useState(false)
+  const [totpEnabled, setTotpEnabled] = useState(false)
+  const [pendingLink, setPendingLink] = useState<{ id: string; name: string } | null>(null)
+  const [linkCode, setLinkCode] = useState('')
+  const [linkBusy, setLinkBusy] = useState(false)
 
   const { register, handleSubmit, formState: { errors } } = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
@@ -50,7 +55,37 @@ export function AccountPage() {
   useEffect(() => {
     getOAuthIdentities().then(setOauthIdentities).catch(() => {})
     getSiteConfig().then(setSiteConfig).catch(() => {})
+    getTotpStatus().then((s) => setTotpEnabled(s.enabled)).catch(() => {})
   }, [])
+
+  const linkURL = (providerID: string) => `/api/v1/auth/oauth/${providerID}/link`
+
+  // A linked identity signs in without a TOTP challenge, so accounts with
+  // two-factor authentication must prove a second factor before linking.
+  const startLink = (provider: { id: string; display_name: string }) => {
+    if (!totpEnabled) {
+      window.location.assign(linkURL(provider.id))
+      return
+    }
+    setPendingLink({ id: provider.id, name: provider.display_name })
+    setLinkCode('')
+  }
+
+  const confirmLink = async () => {
+    if (!pendingLink) return
+    const input = linkCode.trim()
+    if (!input) return
+    setLinkBusy(true)
+    try {
+      const factor = input.includes('-') || input.length > 6 ? { recovery_code: input } : { code: input }
+      await prepareOAuthLink(pendingLink.id, factor)
+      window.location.assign(linkURL(pendingLink.id))
+    } catch (err: unknown) {
+      toast.error(extractErrorMessage(err, t('settings.linkTotpFailed')))
+    } finally {
+      setLinkBusy(false)
+    }
+  }
 
   const handleUnlink = async (provider: string) => {
     if (!window.confirm(t('settings.confirmUnlinkProvider', { provider }))) return
@@ -196,6 +231,9 @@ export function AccountPage() {
         </form>
       </div>
 
+      {/* Two-factor authentication */}
+      <TotpSection />
+
       {/* OAuth */}
       {showOAuthSection && (
         <div className="space-y-3">
@@ -226,14 +264,47 @@ export function AccountPage() {
                 </div>
               ))}
               {unlinkedProviders.map((p) => (
-                <div key={p.id} className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-foreground">{p.display_name}</p>
-                  <a
-                    href={`/api/v1/auth/oauth/${p.id}/link`}
-                    className="inline-flex items-center justify-center rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                  >
-                    {t('settings.connectProvider', { provider: p.display_name })}
-                  </a>
+                <div key={p.id} className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium text-foreground">{p.display_name}</p>
+                    <Button size="sm" variant="outline" onClick={() => startLink(p)}>
+                      {t('settings.connectProvider', { provider: p.display_name })}
+                    </Button>
+                  </div>
+                  {pendingLink?.id === p.id && (
+                    <div className="space-y-2 rounded-lg border border-border/50 bg-muted/30 p-3">
+                      <p className="text-xs text-muted-foreground">{t('settings.linkTotpPrompt')}</p>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          autoFocus
+                          value={linkCode}
+                          onChange={(e) => setLinkCode(e.target.value)}
+                          placeholder={t('settings.linkTotpPlaceholder')}
+                          className={fieldInputCls}
+                        />
+                        <Button
+                          size="sm"
+                          className="shrink-0"
+                          disabled={linkBusy || !linkCode.trim()}
+                          onClick={confirmLink}
+                        >
+                          {linkBusy ? t('settings.saving') : t('settings.linkTotpConfirm')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="shrink-0"
+                          disabled={linkBusy}
+                          onClick={() => { setPendingLink(null); setLinkCode('') }}
+                        >
+                          {t('common.cancel')}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
