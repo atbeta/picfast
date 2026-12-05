@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.28.0](https://github.com/atbeta/picfast/compare/v0.27.0...v0.28.0) (2026-12-05)
+
+
+### Features
+
+* **auth:** add TOTP two-factor authentication for admin accounts ([3b1e1dc](https://github.com/atbeta/picfast/commit/3b1e1dcb51782e234a1c61494090c460336a97b1))
+
+
+### Bug Fixes
+
+* **backend:** clear GO-2026-6859 with Go 1.26.11 ([c9caaad](https://github.com/atbeta/picfast/commit/c9caaad51ef643abca6306d258cb7bc0fc7a99ff))
+
 ## [0.27.0](https://github.com/atbeta/picfast/compare/v0.26.4...v0.27.0) (2026-11-08)
 
 
