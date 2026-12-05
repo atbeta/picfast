@@ -14,13 +14,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  docker:
-    name: docker (${{ matrix.variant }})
-    runs-on: ubuntu-latest
+  # Each architecture builds on a native runner (arm64 on ubuntu-24.04-arm), so
+  # no QEMU emulation is needed. Every leg pushes by digest only; the manifest
+  # list is assembled in the publish job — two jobs pushing the same tags would
+  # otherwise overwrite each other and leave a single-arch image behind.
+  build:
+    name: build (${{ matrix.variant }} / ${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
         variant: [full, slim]
+        arch: [amd64, arm64]
     permissions:
       contents: read
       id-token: write
@@ -41,9 +46,6 @@ jobs:
           fi
           echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           echo "build_time=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_OUTPUT"
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -81,8 +83,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},suffix=-slim
             type=sha,prefix=sha-,suffix=-slim
 
-      - name: Build and push Docker image
-        id: build-and-push
+      - name: Build and push by digest
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -91,17 +93,114 @@ jobs:
             VERSION=${{ steps.build-meta.outputs.version }}
             COMMIT=${{ steps.build-meta.outputs.commit }}
             BUILD_TIME=${{ steps.build-meta.outputs.build_time }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-full.outputs.tags || steps.meta-slim.outputs.tags }}
+          platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta-full.outputs.labels || steps.meta-slim.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.variant }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
+          tags: ${{ env.IMAGE_NAME }}
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.variant }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}-${{ matrix.arch }}
+
+      - name: Export digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.variant }}-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Assembles the multi-arch manifest list for one variant, then scans and signs
+  # the merged digest — the same reference the previous single-job flow produced.
+  publish:
+    name: publish (${{ matrix.variant }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [full, slim]
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME || 'xbeta' }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract Docker metadata (full)
+        id: meta-full
+        if: matrix.variant == 'full'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable=true
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+
+      - name: Extract Docker metadata (slim)
+        id: meta-slim
+        if: matrix.variant == 'slim'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=slim
+            type=ref,event=tag,suffix=-slim
+            type=semver,pattern={{version}},suffix=-slim
+            type=semver,pattern={{major}}.{{minor}},suffix=-slim
+            type=sha,prefix=sha-,suffix=-slim
+
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digests-${{ matrix.variant }}-*
+          merge-multiple: true
+
+      - name: Create manifest list and push
+        id: manifest
+        working-directory: /tmp/digests
+        env:
+          META_JSON: ${{ steps.meta-full.outputs.json || steps.meta-slim.outputs.json }}
+        run: |
+          set -euo pipefail
+          count=$(ls -1 /tmp/digests | wc -l | tr -d ' ')
+          if [ "$count" -ne 2 ]; then
+            echo "expected 2 digests (amd64 + arm64) for variant ${{ matrix.variant }}, got $count" >&2
+            exit 1
+          fi
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$META_JSON") \
+            $(printf "$IMAGE_NAME@sha256:%s " *)
+          first_tag=$(jq -r '.tags[0]' <<< "$META_JSON")
+          digest=$(docker buildx imagetools inspect "$first_tag" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "merged ${first_tag} -> ${digest}"
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
+          image-ref: ${{ env.IMAGE_NAME }}@${{ steps.manifest.outputs.digest }}
           format: table
           severity: CRITICAL
           ignore-unfixed: true
@@ -116,4 +215,4 @@ jobs:
         env:
           COSIGN_YES: "true"
         run: |
-          cosign sign "${IMAGE_NAME}@${{ steps.build-and-push.outputs.digest }}"
+          cosign sign "${IMAGE_NAME}@${{ steps.manifest.outputs.digest }}"
