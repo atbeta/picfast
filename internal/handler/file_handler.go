@@ -23,6 +23,12 @@ import (
 
 var md5HashRegex = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
+// isSVGMime reports whether a content type is an SVG document. SVG can carry
+// script, so it needs different response headers than raster formats.
+func isSVGMime(mimetype string) bool {
+	return strings.Contains(strings.ToLower(mimetype), "svg")
+}
+
 type FileHandler struct {
 	db       *sqlc.Queries
 	baseURL  string
@@ -149,6 +155,20 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 
 	// Cache headers: 30 days
 	w.Header().Set("Content-Type", mimetype)
+	// SVG is an active document, not a passive image: served from the app
+	// origin it can run script against the console (stored XSS). The default
+	// group allows svg uploads and /i/ is same-origin with the console, so any
+	// uploader can reach this. Sandbox the response: without allow-scripts no
+	// script, inline handler or external script runs, while allow-same-origin
+	// keeps resource loading intact.
+	//
+	// Deliberately not Content-Disposition: attachment — that would turn every
+	// existing <iframe>/<object>/direct SVG link into a download and break
+	// stored users. Sandboxing removes the script execution that makes the XSS
+	// possible and leaves rendering untouched.
+	if isSVGMime(mimetype) {
+		w.Header().Set("Content-Security-Policy", "sandbox allow-same-origin")
+	}
 	if img.Permission == int16(domain.PermissionPrivate) {
 		w.Header().Set("Cache-Control", "private, no-cache, no-store, must-revalidate")
 	} else {
