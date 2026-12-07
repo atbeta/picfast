@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,6 +32,7 @@ type DeliveryService struct {
 	allowHTTP      bool
 	allowPrivateIP bool
 	encKey         []byte
+	client         *http.Client
 }
 
 func NewDeliveryService(db *sqlc.Queries, timeout time.Duration, allowHTTP, allowPrivateIP bool, encKey []byte) *DeliveryService {
@@ -42,6 +42,7 @@ func NewDeliveryService(db *sqlc.Queries, timeout time.Duration, allowHTTP, allo
 		allowHTTP:      allowHTTP,
 		allowPrivateIP: allowPrivateIP,
 		encKey:         encKey,
+		client:         newSafeClient(timeout, allowHTTP, allowPrivateIP),
 	}
 }
 
@@ -112,7 +113,7 @@ func (d *DeliveryService) TestDispatch(ctx context.Context, webhookID int64) err
 	req.Header.Set("X-PicFast-Timestamp", timestamp)
 	req.Header.Set("X-PicFast-Signature", sig)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := d.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("send test: %w", err)
 	}
@@ -192,7 +193,7 @@ func (d *DeliveryService) dispatch(ctx context.Context, delivery sqlc.WebhookDel
 	req.Header.Set("X-PicFast-Signature", sig)
 
 	start := time.Now()
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := d.client.Do(req)
 	durationMs := time.Since(start).Milliseconds()
 
 	if err != nil {
@@ -255,33 +256,7 @@ func (d *DeliveryService) validateURL(rawURL string) error {
 	if err != nil {
 		return fmt.Errorf("invalid URL: %w", err)
 	}
-	if u.Scheme != "https" && !(d.allowHTTP && u.Scheme == "http") {
-		return fmt.Errorf("only https URLs are allowed")
-	}
-	if d.allowPrivateIP {
-		return nil
-	}
-	host := u.Hostname()
-	if host == "" {
-		return fmt.Errorf("missing host")
-	}
-	ip := net.ParseIP(host)
-	if ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-			return fmt.Errorf("private IP not allowed: %s", host)
-		}
-	} else {
-		ips, err := net.LookupIP(host)
-		if err != nil {
-			return fmt.Errorf("failed to resolve host: %w", err)
-		}
-		for _, resolved := range ips {
-			if resolved.IsLoopback() || resolved.IsPrivate() || resolved.IsLinkLocalUnicast() {
-				return fmt.Errorf("resolved to private IP: %s", resolved.String())
-			}
-		}
-	}
-	return nil
+	return validateTargetURL(u, d.allowHTTP, d.allowPrivateIP)
 }
 
 func (d *DeliveryService) ListByWebhook(ctx context.Context, webhookID int64, limit, offset int32) ([]sqlc.WebhookDelivery, error) {
