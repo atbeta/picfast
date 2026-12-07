@@ -18,6 +18,7 @@ import { TotpSection } from './totp-section'
 const profileSchema = z.object({
   name: z.string().min(1),
   password: z.string().optional(),
+  current_password: z.string().optional(),
 })
 type ProfileForm = z.infer<typeof profileSchema>
 
@@ -41,7 +42,7 @@ export function AccountPage() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
-    defaultValues: { name: user?.name ?? '', password: '' },
+    defaultValues: { name: user?.name ?? '', password: '', current_password: '' },
   })
 
   useEffect(() => {
@@ -119,11 +120,18 @@ export function AccountPage() {
   const onProfileSubmit = async (data: ProfileForm) => {
     setSavingProfile(true)
     try {
-      const payload: { name?: string; password?: string } = { name: data.name }
+      const payload: { name?: string; password?: string; current_password?: string } = { name: data.name }
       if (data.password && data.password.length >= 8) {
         payload.password = data.password
+        if (data.current_password) payload.current_password = data.current_password
       }
-      await updateProfile(payload)
+      const result = await updateProfile(payload)
+      if (result.reauth_required) {
+        // Every session was revoked along with the old password, so the
+        // protected route is about to bounce us to the login page.
+        toast.success(t('settings.passwordChangedReauth'))
+        return
+      }
       toast.success(t('settings.saved'))
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err, t('settings.saveFailed')))
@@ -219,6 +227,17 @@ export function AccountPage() {
                     {...register('password')}
                   />
                   {errors.password && <p className="mt-1.5 text-xs text-destructive">{t('auth.passwordMin')}</p>}
+                  {user.has_password ? (
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      placeholder={t('settings.currentPasswordPlaceholder')}
+                      className={`${fieldInputCls} mt-2`}
+                      {...register('current_password')}
+                    />
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">{t('settings.setPasswordHint')}</p>
+                  )}
                 </div>
               </div>
             </div>

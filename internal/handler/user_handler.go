@@ -9,13 +9,14 @@ import (
 	"strconv"
 
 	"github.com/atbeta/picfast/internal/domain"
+	picmetrics "github.com/atbeta/picfast/internal/metrics"
 	"github.com/atbeta/picfast/internal/sqlc"
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/crypto/bcrypt"
 )
 
 var (
-	errUnknownSettingsKey = errors.New("unknown settings key")
+	errUnknownSettingsKey  = errors.New("unknown settings key")
 	errInvalidSettingsType = errors.New("invalid settings value type")
 )
 
@@ -26,7 +27,7 @@ var knownUserSettingsKeys = map[string]bool{
 	"default_album":      true,
 	"default_permission": true,
 	"image_processing":   true,
-	"language":            true,
+	"language":           true,
 }
 
 func validateUserSettings(raw json.RawMessage) error {
@@ -122,15 +123,17 @@ func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 		"image_num":      user.ImageNum,
 		"album_num":      user.AlbumNum,
 		"settings":       json.RawMessage(user.Settings),
+		"has_password":   user.Password.Valid && user.Password.String != "",
 		"email_verified": user.EmailVerified,
 		"created_at":     user.CreatedAt,
 	})
 }
 
 type UpdateProfileRequest struct {
-	Name     *string          `json:"name"`
-	Password *string          `json:"password"`
-	Settings *json.RawMessage `json:"settings"`
+	Name            *string          `json:"name"`
+	Password        *string          `json:"password"`
+	CurrentPassword *string          `json:"current_password"`
+	Settings        *json.RawMessage `json:"settings"`
 }
 
 func (h *UserHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +167,22 @@ func (h *UserHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		if len(*req.Password) < 8 {
 			Fail(w, http.StatusBadRequest, "password must be at least 8 characters")
 			return
+		}
+		// Accounts created through OAuth have no password, so there is nothing
+		// to re-verify: this is setting one, not changing one. Accounts that do
+		// have a password must prove they know it — otherwise a leaked access
+		// token or a stored-XSS payload is enough to take the account over
+		// permanently, with no way for the owner to notice.
+		if user.Password.Valid && user.Password.String != "" {
+			if req.CurrentPassword == nil || *req.CurrentPassword == "" {
+				Fail(w, http.StatusForbidden, "current password is required")
+				return
+			}
+			if err := bcrypt.CompareHashAndPassword([]byte(user.Password.String), []byte(*req.CurrentPassword)); err != nil {
+				picmetrics.ObserveAuthAttempt("password_change", "denied", "bad_current_password")
+				Fail(w, http.StatusForbidden, "current password is incorrect")
+				return
+			}
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(*req.Password), bcryptCost)
 		if err != nil {
@@ -202,20 +221,29 @@ func (h *UserHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if passwordChanged {
+		// A password change has to end every other session: an attacker who
+		// already holds a refresh token would otherwise keep access for the
+		// full 7-day refresh TTL, and the owner would have no way to cut it
+		// off. The caller is logged out too and must sign in again.
+		if err := h.db.DeleteAllUserRefreshTokens(r.Context(), userID); err != nil {
+			slog.Error("failed to revoke refresh tokens after password change", "user_id", userID, "error", err)
+		}
 		writeAuditLog(h.db, r, "user.password_change", "user", strconv.FormatInt(userID, 10), updated.Email, nil)
 	}
 
 	Success(w, map[string]interface{}{
-		"id":             updated.ID,
-		"email":          updated.Email,
-		"name":           updated.Name,
-		"role":           updated.Role,
-		"status":         updated.Status,
-		"capacity_bytes": updated.CapacityBytes,
-		"used_bytes":     usedCapacity,
-		"image_num":      updated.ImageNum,
-		"album_num":      updated.AlbumNum,
-		"settings":       json.RawMessage(updated.Settings),
-		"updated_at":     updated.UpdatedAt,
+		"id":              updated.ID,
+		"email":           updated.Email,
+		"name":            updated.Name,
+		"role":            updated.Role,
+		"status":          updated.Status,
+		"capacity_bytes":  updated.CapacityBytes,
+		"used_bytes":      usedCapacity,
+		"image_num":       updated.ImageNum,
+		"album_num":       updated.AlbumNum,
+		"settings":        json.RawMessage(updated.Settings),
+		"has_password":    updated.Password.Valid && updated.Password.String != "",
+		"reauth_required": passwordChanged,
+		"updated_at":      updated.UpdatedAt,
 	})
 }

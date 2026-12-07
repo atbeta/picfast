@@ -45,6 +45,8 @@ export interface UserProfile {
     }
   }
   email_verified: boolean
+  /** False for accounts created through OAuth, which have no password yet. */
+  has_password: boolean
   created_at: string
 }
 
@@ -159,9 +161,11 @@ export async function getProfile(): Promise<UserProfile> {
 export async function updateProfile(data: {
   name?: string
   password?: string
+  /** Required when changing the password of an account that already has one. */
+  current_password?: string
   settings?: Record<string, unknown>
-}): Promise<UserProfile> {
-  const res = await api.put<ApiResponse<UserProfile>>('/users/me', data)
+}): Promise<UserProfile & { reauth_required?: boolean }> {
+  const res = await api.put<ApiResponse<UserProfile & { reauth_required?: boolean }>>('/users/me', data)
   return res.data.data
 }
 

@@ -61,7 +61,7 @@ export interface MigrationResult {
 }
 
 export async function migrateLocalStorageToServer(
-  updateProfile: (data: { settings?: Record<string, unknown> }) => Promise<void>,
+  updateProfile: (data: { settings?: Record<string, unknown> }) => Promise<unknown>,
   currentServerSettings: Record<string, unknown> | null | undefined,
 ): Promise<MigrationResult> {
   if (localStorage.getItem(MIGRATION_FLAG_KEY) === '1') {

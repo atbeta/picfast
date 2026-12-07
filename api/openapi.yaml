@@ -530,6 +530,13 @@ paths:
                 $ref: "#/components/schemas/UserProfileUpdateResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >-
+            Current password missing or incorrect while changing the password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /images:
     get:
@@ -2241,6 +2248,9 @@ components:
           type: object
         email_verified:
           type: boolean
+        has_password:
+          type: boolean
+          description: Whether the account has a password set. False for OAuth-only accounts.
         created_at:
           type: string
           format: date-time
@@ -2257,6 +2267,14 @@ components:
           type: string
         settings:
           type: object
+        has_password:
+          type: boolean
+          description: Whether the account has a password set. False for OAuth-only accounts.
+        reauth_required:
+          type: boolean
+          description: >-
+            True when the password was changed. Every refresh token was revoked,
+            including this session's, so the client must sign in again.
         updated_at:
           type: string
           format: date-time
@@ -2269,6 +2287,12 @@ components:
         password:
           type: string
           minLength: 8
+        current_password:
+          type: string
+          description: >-
+            Required when changing the password of an account that already has
+            one. Omit it for OAuth-only accounts setting a password for the
+            first time.
         settings:
           type: object
 

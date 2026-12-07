@@ -11,7 +11,12 @@ interface AuthContextValue {
   verifyTotp: (challengeToken: string, secondFactor: { code: string } | { recovery_code: string }) => Promise<void>
   register: (email: string, password: string, name: string, language?: string) => Promise<RegisterResult>
   logout: () => Promise<void>
-  updateProfile: (data: { name?: string; password?: string; settings?: Record<string, unknown> }) => Promise<void>
+  updateProfile: (data: {
+    name?: string
+    password?: string
+    current_password?: string
+    settings?: Record<string, unknown>
+  }) => Promise<{ reauth_required?: boolean }>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -111,9 +116,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null)
   }, [])
 
-  const updateProfile = useCallback(async (data: { name?: string; password?: string; settings?: Record<string, unknown> }) => {
+  const updateProfile = useCallback(async (data: {
+    name?: string
+    password?: string
+    current_password?: string
+    settings?: Record<string, unknown>
+  }) => {
     const profile = await authApi.updateProfile(data)
+    // A password change revokes every refresh token, this session included.
+    // Drop local state so the protected route sends the user to the login page.
+    if (profile.reauth_required) {
+      authApi.clearTokens()
+      setUser(null)
+      return { reauth_required: true }
+    }
     setUser(profile)
+    return {}
   }, [])
 
   const value = useMemo<AuthContextValue>(
