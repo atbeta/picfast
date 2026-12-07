@@ -135,6 +135,7 @@ func (h *AdminUserHandler) Update(w http.ResponseWriter, r *http.Request) {
 	capacityBytes := user.CapacityBytes
 	status := user.Status
 	settings := user.Settings
+	var credentialsChanged bool
 
 	if req.Name != nil {
 		name = *req.Name
@@ -146,6 +147,7 @@ func (h *AdminUserHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		password = pgtype.Text{String: string(hash), Valid: true}
+		credentialsChanged = true
 	}
 	if req.GroupID != nil {
 		groupID = domain.PgInt8(*req.GroupID)
@@ -154,6 +156,9 @@ func (h *AdminUserHandler) Update(w http.ResponseWriter, r *http.Request) {
 		capacityBytes = *req.CapacityBytes
 	}
 	if req.Status != nil {
+		if *req.Status != user.Status {
+			credentialsChanged = true
+		}
 		status = *req.Status
 	}
 	if req.Settings != nil {
@@ -172,6 +177,16 @@ func (h *AdminUserHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "failed to update user")
 		return
+	}
+	// Freezing a user or resetting their password has to end their sessions.
+	// Access tokens are validated from claims alone and carry no status check,
+	// so without this the account keeps working until the token expires and can
+	// then renew indefinitely — the admin action would look effective while
+	// doing nothing.
+	if credentialsChanged {
+		if err := h.db.DeleteAllUserRefreshTokens(r.Context(), id); err != nil {
+			slog.Error("failed to revoke refresh tokens after admin user update", "user_id", id, "error", err)
+		}
 	}
 	writeAuditLog(h.db, r, "admin.user.update", "user", strconv.FormatInt(updated.ID, 10), updated.Email, map[string]any{
 		"before_status": user.Status,

@@ -617,6 +617,16 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusForbidden, "email verification required")
 		return
 	}
+	// Login rejects frozen accounts, but a session that started before the
+	// freeze would otherwise keep renewing for the full refresh TTL. Freezing
+	// revokes refresh tokens, and this catches tokens that were issued before
+	// the freeze or that survived a failed revocation.
+	if user.Status != int16(domain.UserStatusActive) {
+		h.db.DeleteRefreshToken(r.Context(), tokenHash)
+		picmetrics.ObserveAuthAttempt("refresh", "denied", "frozen_user")
+		Fail(w, http.StatusForbidden, "account is frozen")
+		return
+	}
 
 	groupID := domain.PgInt8Val(user.GroupID)
 
