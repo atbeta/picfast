@@ -125,7 +125,8 @@ func (v Verifier) VerifyObject(ctx context.Context, item InventoryItem) ObjectCh
 }
 
 // VerifyThumbnail checks whether a thumbnail is servable: first inside the
-// image's storage strategy, then in the legacy on-disk directory.
+// image's storage strategy, then in the legacy on-disk directory unless the
+// strategy opts out of persisted thumbnails.
 func (v Verifier) VerifyThumbnail(ctx context.Context, item InventoryItem) ThumbnailCheck {
 	name := item.ThumbnailName()
 	check := ThumbnailCheck{
@@ -166,6 +167,14 @@ func (v Verifier) VerifyThumbnail(ctx context.Context, item InventoryItem) Thumb
 		return check
 	}
 
+	if item.ThumbnailsDisabled {
+		// The strategy opts out of persisted thumbnails: absence is the
+		// intended state, so repair must not recreate the object even when a
+		// stale file is still present in the legacy directory.
+		check.Status = ThumbnailStatusSkipped
+		return check
+	}
+
 	// Pre-storage thumbnails lived in a shared on-disk directory. They still
 	// serve through the handler fallback but should be migrated into storage.
 	if v.ThumbnailDir != "" {
@@ -175,13 +184,6 @@ func (v Verifier) VerifyThumbnail(ctx context.Context, item InventoryItem) Thumb
 			check.Status = ThumbnailStatusLegacy
 			return check
 		}
-	}
-
-	if item.ThumbnailsDisabled {
-		// The strategy opts out of persisted thumbnails: absence is the
-		// intended state, so repair must not recreate the object.
-		check.Status = ThumbnailStatusSkipped
-		return check
 	}
 
 	check.Status = ThumbnailStatusMissing
