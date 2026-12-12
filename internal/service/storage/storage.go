@@ -21,6 +21,20 @@ type Storage interface {
 	Close() error
 }
 
+// Prober is implemented by backends whose cheap HealthCheck cannot prove
+// that uploads will work. Probe may write and delete a temporary object.
+type Prober interface {
+	Probe(ctx context.Context) HealthResult
+}
+
+// Probe runs the backend's deep probe when it has one, else HealthCheck.
+func Probe(ctx context.Context, s Storage) HealthResult {
+	if p, ok := s.(Prober); ok {
+		return p.Probe(ctx)
+	}
+	return s.HealthCheck(ctx)
+}
+
 // Constructor creates a Storage from its JSON configuration.
 type Constructor func(json.RawMessage) (Storage, error)
 

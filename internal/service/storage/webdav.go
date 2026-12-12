@@ -69,7 +69,7 @@ func (s *WebDAVStorage) Write(ctx context.Context, path string, data []byte, con
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("webdav put failed: %s", resp.Status)
+		return fmt.Errorf("webdav put failed: %s%s", resp.Status, webdavHintSuffix(http.MethodPut, resp.StatusCode))
 	}
 	return nil
 }
@@ -85,7 +85,7 @@ func (s *WebDAVStorage) Read(ctx context.Context, path string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("webdav get failed: %s", resp.Status)
+		return nil, fmt.Errorf("webdav get failed: %s%s", resp.Status, webdavHintSuffix(http.MethodGet, resp.StatusCode))
 	}
 	return io.ReadAll(resp.Body)
 }
@@ -104,7 +104,7 @@ func (s *WebDAVStorage) Delete(ctx context.Context, path string) error {
 		return nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("webdav delete failed: %s", resp.Status)
+		return fmt.Errorf("webdav delete failed: %s%s", resp.Status, webdavHintSuffix(http.MethodDelete, resp.StatusCode))
 	}
 	return nil
 }
@@ -128,13 +128,86 @@ func (s *WebDAVStorage) HealthCheck(ctx context.Context) HealthResult {
 	req.Header.Set("Depth", "0")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return HealthResult{Healthy: false, Error: err.Error()}
+		return HealthResult{Healthy: false, Error: "propfind failed: " + err.Error()}
 	}
-	defer resp.Body.Close()
+	resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return HealthResult{Healthy: false, Error: "endpoint unreachable: " + resp.Status}
+		return HealthResult{Healthy: false, Error: fmt.Sprintf("propfind failed: %s%s", resp.Status, webdavHintSuffix("PROPFIND", resp.StatusCode))}
 	}
 	return HealthResult{Healthy: true}
+}
+
+func (s *WebDAVStorage) Probe(ctx context.Context) (result HealthResult) {
+	if light := s.HealthCheck(ctx); !light.Healthy {
+		return light
+	}
+
+	probePath := fmt.Sprintf("_picfast/healthcheck/%d.txt", time.Now().UnixNano())
+	probeBody := []byte("picfast-healthcheck")
+	if err := s.Write(ctx, probePath, probeBody, "text/plain"); err != nil {
+		return HealthResult{Healthy: false, Error: "write probe failed: " + err.Error()}
+	}
+	defer func() {
+		delCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := s.Delete(delCtx, probePath); err != nil && result.Healthy {
+			msg := "probe cleanup failed: " + err.Error()
+			if result.Warning != "" {
+				result.Warning += "; " + msg
+			} else {
+				result.Warning = msg
+			}
+		}
+	}()
+
+	data, err := s.Read(ctx, probePath)
+	if err != nil {
+		return HealthResult{Healthy: false, Error: "read probe failed: " + err.Error()}
+	}
+	if !bytes.Equal(data, probeBody) {
+		return HealthResult{Healthy: false, Error: "read-back mismatch"}
+	}
+
+	result = HealthResult{Healthy: true}
+	if s.url != "" {
+		pubReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL(probePath), nil)
+		if err == nil {
+			pubResp, err := s.client.Do(pubReq)
+			if err != nil {
+				result.Warning = fmt.Sprintf("public URL is not anonymously readable (%s); direct links will fail for visitors", err)
+			} else {
+				_, _ = io.Copy(io.Discard, pubResp.Body)
+				pubResp.Body.Close()
+				if pubResp.StatusCode < 200 || pubResp.StatusCode >= 300 {
+					result.Warning = fmt.Sprintf("public URL is not anonymously readable (%s); direct links will fail for visitors", pubResp.Status)
+				}
+			}
+		}
+	}
+	return result
+}
+
+func webdavStatusHint(method string, code int) string {
+	switch {
+	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+		return "check the username/password and that the account can write to this path"
+	case code == http.StatusNotFound:
+		return "the endpoint path does not exist; check the endpoint URL (AList/OpenList need the /dav prefix)"
+	case code == http.StatusMethodNotAllowed && (method == "PROPFIND" || method == http.MethodPut || method == http.MethodGet || method == http.MethodDelete):
+		return "the endpoint is not a WebDAV folder; point it at the WebDAV root (e.g. .../dav)"
+	case code == http.StatusConflict && (method == http.MethodPut || method == "MKCOL"):
+		return "a parent folder is missing and could not be created; make sure the endpoint folder exists"
+	case code == http.StatusInsufficientStorage:
+		return "the WebDAV server is out of space"
+	}
+	return ""
+}
+
+func webdavHintSuffix(method string, code int) string {
+	if hint := webdavStatusHint(method, code); hint != "" {
+		return " (hint: " + hint + ")"
+	}
+	return ""
 }
 
 func (s *WebDAVStorage) Close() error { return nil }
@@ -163,7 +236,7 @@ func (s *WebDAVStorage) ensureDirs(ctx context.Context, objectPath string) error
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("webdav mkcol failed: %s", resp.Status)
+			return fmt.Errorf("webdav mkcol failed: %s%s", resp.Status, webdavHintSuffix("MKCOL", resp.StatusCode))
 		}
 	}
 	return nil

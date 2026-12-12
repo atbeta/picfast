@@ -7,8 +7,10 @@ import { Pencil, Trash2, Database } from 'lucide-react'
 import {
   createAdminStrategy,
   deleteAdminStrategy,
+  getAdminStrategiesHealth,
   listAdminStrategies,
   updateAdminStrategy,
+  type AdminStorageStrategyHealth,
   type AdminStrategy,
 } from '../../../lib/admin-api'
 import { extractErrorMessage } from '../../../lib/error-handler'
@@ -298,6 +300,21 @@ export function AdminStrategiesPage() {
     }
   }, [deleteTarget, qc, t])
 
+  const [healthResults, setHealthResults] = useState<Record<number, AdminStorageStrategyHealth> | null>(null)
+  const [testing, setTesting] = useState(false)
+
+  const testConnections = async () => {
+    setTesting(true)
+    try {
+      const results = await getAdminStrategiesHealth()
+      setHealthResults(Object.fromEntries(results.map((r) => [r.id, r])))
+    } catch (err: unknown) {
+      toast.error(extractErrorMessage(err, t('admin.healthCheckFailed')))
+    } finally {
+      setTesting(false)
+    }
+  }
+
   const update = <K extends keyof StrategyForm>(key: K, value: StrategyForm[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }))
 
@@ -319,9 +336,14 @@ export function AdminStrategiesPage() {
             </p>
           )}
         </div>
-        <Button size="lg" onClick={openCreate}>
-          {t('admin.create')}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="lg" onClick={testConnections} disabled={testing}>
+            {testing ? '…' : t('admin.testConnections')}
+          </Button>
+          <Button size="lg" onClick={openCreate}>
+            {t('admin.create')}
+          </Button>
+        </div>
       </div>
 
       {/* Strategy create/edit dialog */}
@@ -585,9 +607,36 @@ export function AdminStrategiesPage() {
                     {s.configs?.link_mode === 'proxy' && (
                       <span className="rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-warning/10 text-warning">PROXY</span>
                     )}
+                    {healthResults?.[s.id] && (() => {
+                      const h = healthResults[s.id]
+                      const state = !h.healthy ? 'unhealthy' : h.warning ? 'warning' : 'healthy'
+                      const cls = state === 'unhealthy'
+                        ? 'bg-destructive/10 text-destructive'
+                        : state === 'warning'
+                          ? 'bg-warning/10 text-warning'
+                          : 'bg-success/10 text-success'
+                      const label = state === 'unhealthy'
+                        ? t('admin.healthUnhealthy')
+                        : state === 'warning'
+                          ? t('admin.healthWarning')
+                          : t('admin.healthHealthy')
+                      return (
+                        <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${cls}`}>
+                          {label}
+                        </span>
+                      )
+                    })()}
                   </div>
                   <span className="text-xs text-muted-foreground/60">{new Date(s.created_at).toLocaleDateString()}</span>
                 </div>
+                  {healthResults?.[s.id] && (healthResults[s.id].error || healthResults[s.id].warning) && (
+                    <p
+                      className="mb-2 truncate text-[11px] text-muted-foreground"
+                      title={healthResults[s.id].error || healthResults[s.id].warning}
+                    >
+                      {healthResults[s.id].error || healthResults[s.id].warning}
+                    </p>
+                  )}
                 <h3 className="text-lg font-bold tracking-tight text-foreground truncate">{s.name}</h3>
                 
                 {/* Preview configs */}

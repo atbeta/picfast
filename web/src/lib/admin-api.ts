@@ -117,6 +117,11 @@ export async function listAdminStrategies(): Promise<AdminStrategy[]> {
   return res.data.data
 }
 
+export async function getAdminStrategiesHealth(): Promise<AdminStorageStrategyHealth[]> {
+  const res = await api.get<ApiResponse<AdminStorageStrategyHealth[]>>('/admin/strategies/health')
+  return res.data.data
+}
+
 export async function createAdminStrategy(data: {
   name: string
   strategy_type: string

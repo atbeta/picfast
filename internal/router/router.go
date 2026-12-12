@@ -24,6 +24,7 @@ import (
 	"github.com/atbeta/picfast/internal/handler/middleware"
 	"github.com/atbeta/picfast/internal/jobs"
 	"github.com/atbeta/picfast/internal/service"
+	"github.com/atbeta/picfast/internal/service/storage"
 	mailservice "github.com/atbeta/picfast/internal/service/mail"
 	"github.com/atbeta/picfast/internal/service/moderation"
 	"github.com/atbeta/picfast/internal/service/webhook"
@@ -514,10 +515,13 @@ func New(
 						item["error"] = "failed to init: " + err.Error()
 					} else {
 						defer store.Close()
-						health := store.HealthCheck(r.Context())
+						health := storage.Probe(r.Context(), store)
 						item["healthy"] = health.Healthy
 						if health.Error != "" {
 							item["error"] = health.Error
+						}
+						if health.Warning != "" {
+							item["warning"] = health.Warning
 						}
 					}
 					results = append(results, item)

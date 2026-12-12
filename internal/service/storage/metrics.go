@@ -66,6 +66,17 @@ func (m *metricsStorage) HealthCheck(ctx context.Context) HealthResult {
 	return res
 }
 
+func (m *metricsStorage) Probe(ctx context.Context) HealthResult {
+	start := time.Now()
+	res := Probe(ctx, m.next)
+	var err error
+	if !res.Healthy {
+		err = errUnhealthy
+	}
+	m.observe("probe", start, err)
+	return res
+}
+
 func (m *metricsStorage) Close() error {
 	return m.next.Close()
 }
