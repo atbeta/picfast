@@ -2,12 +2,16 @@ package middleware
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/atbeta/picfast/internal/domain"
 	"github.com/atbeta/picfast/internal/handler"
 	"github.com/atbeta/picfast/internal/handler/httputil"
+	"github.com/atbeta/picfast/internal/metrics"
 )
 
 // AuthInfo carries the authenticated user's identity.
@@ -33,11 +37,13 @@ func NewJWTAuthenticator(jwtSvc *handler.JWTService) *JWTAuthenticator {
 
 func (a *JWTAuthenticator) Authenticate(r *http.Request) (*AuthInfo, error) {
 	authHeader := r.Header.Get("Authorization")
+	fromQuery := false
 	if authHeader == "" {
 		if cookie, err := r.Cookie("picfast_token"); err == nil {
 			authHeader = "Bearer " + cookie.Value
 		} else if token := r.URL.Query().Get("token"); token != "" {
 			authHeader = "Bearer " + token
+			fromQuery = true
 		} else {
 			return nil, errMissingCredentials
 		}
@@ -53,11 +59,27 @@ func (a *JWTAuthenticator) Authenticate(r *http.Request) (*AuthInfo, error) {
 		return nil, err
 	}
 
+	if fromQuery {
+		metrics.ObserveQueryTokenAuth()
+		warnQueryTokenOncePerMinute(r.URL.Path, claims.UserID)
+	}
+
 	return &AuthInfo{
 		UserID:  claims.UserID,
 		Role:    claims.Role,
 		GroupID: claims.GroupID,
 	}, nil
+}
+
+var lastQueryTokenWarning atomic.Int64
+
+func warnQueryTokenOncePerMinute(path string, userID int64) {
+	now := time.Now().Unix()
+	last := lastQueryTokenWarning.Load()
+	if now-last < 60 || !lastQueryTokenWarning.CompareAndSwap(last, now) {
+		return
+	}
+	slog.Warn("access token passed in the ?token= query parameter is deprecated; send it in the Authorization header or cookie instead", "path", path, "user_id", userID)
 }
 
 type authError struct{ msg string }

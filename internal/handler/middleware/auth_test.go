@@ -11,6 +11,8 @@ import (
 	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/domain"
 	"github.com/atbeta/picfast/internal/handler"
+	"github.com/atbeta/picfast/internal/metrics"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func testJWT() *handler.JWTService {
@@ -131,6 +133,57 @@ func TestAdmin_NonAdmin(t *testing.T) {
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestAuth_QueryTokenStillAuthenticates(t *testing.T) {
+	jwtSvc := testJWT()
+	token, _, _ := jwtSvc.GenerateAccessToken(42, domain.RoleUser, 7)
+
+	before := testutil.ToFloat64(metrics.QueryTokenAuthCounter())
+
+	r := chiRouter(Auth(NewJWTAuthenticator(jwtSvc)), okHandler)
+	req := httptest.NewRequest(http.MethodGet, "/?token="+token, nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	after := testutil.ToFloat64(metrics.QueryTokenAuthCounter())
+	if after-before != 1 {
+		t.Fatalf("query token counter delta = %v, want 1", after-before)
+	}
+}
+
+func TestAuth_HeaderTokenDoesNotIncrementQueryCounter(t *testing.T) {
+	jwtSvc := testJWT()
+	token, _, _ := jwtSvc.GenerateAccessToken(42, domain.RoleUser, 7)
+
+	before := testutil.ToFloat64(metrics.QueryTokenAuthCounter())
+
+	r := chiRouter(Auth(NewJWTAuthenticator(jwtSvc)), okHandler)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	cookieReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	cookieReq.AddCookie(&http.Cookie{Name: "picfast_token", Value: token})
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, cookieReq)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cookie auth status = %d, want 200", rec.Code)
+	}
+
+	after := testutil.ToFloat64(metrics.QueryTokenAuthCounter())
+	if after != before {
+		t.Fatalf("query token counter delta = %v, want 0 for header/cookie auth", after-before)
 	}
 }
 

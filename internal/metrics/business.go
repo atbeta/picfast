@@ -131,6 +131,13 @@ var (
 		[]string{"kind", "result", "reason"},
 	)
 
+	authQueryTokenTotal = promauto.NewCounter(
+		prometheus.CounterOpts{
+			Name: "picfast_auth_query_token_total",
+			Help: "Total number of PicFast authentications using the deprecated ?token= query parameter",
+		},
+	)
+
 	rateLimitedTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "picfast_rate_limited_total",
@@ -172,6 +179,16 @@ func ObserveStorageOperation(operation, backend, result, reason string, duration
 	reason = normalizeReason(reason)
 	storageOperationsTotal.WithLabelValues(operation, backend, result, reason).Inc()
 	storageOperationDuration.WithLabelValues(operation, backend, result).Observe(duration.Seconds())
+}
+
+func ObserveQueryTokenAuth() {
+	authQueryTokenTotal.Inc()
+}
+
+// QueryTokenAuthCounter exposes the deprecated query-token auth counter,
+// primarily for tests.
+func QueryTokenAuthCounter() prometheus.Counter {
+	return authQueryTokenTotal
 }
 
 func ObserveCleanupRun(result string, duration time.Duration) {
