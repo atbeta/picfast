@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -22,9 +24,34 @@ func NewAdminStrategyHandler(db *sqlc.Queries) *AdminStrategyHandler {
 }
 
 type createStrategyRequest struct {
-	Name         string          `json:"name"`
-	StrategyType string          `json:"strategy_type"`
-	Configs      json.RawMessage `json:"configs"`
+	Name           string          `json:"name"`
+	StrategyType   string          `json:"strategy_type"`
+	Configs        json.RawMessage `json:"configs"`
+	UploadSettings json.RawMessage `json:"upload_settings"`
+}
+
+// validateUploadSettings decodes admin-provided upload overrides strictly
+// (unknown keys are rejected) and returns the canonical JSON to store. A nil
+// or JSON null input means "not provided" and yields nil, so update callers
+// can tell it apart from an explicit empty object.
+func validateUploadSettings(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var settings domain.StrategyUploadSettings
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&settings); err != nil {
+		return nil, fmt.Errorf("invalid upload_settings: %w", err)
+	}
+	if err := settings.Validate(); err != nil {
+		return nil, err
+	}
+	canonical, err := json.Marshal(settings)
+	if err != nil {
+		return nil, err
+	}
+	return canonical, nil
 }
 
 func (h *AdminStrategyHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -122,10 +149,17 @@ func (h *AdminStrategyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	uploadSettings, err := validateUploadSettings(req.UploadSettings)
+	if err != nil {
+		Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	s, err := h.db.CreateStrategy(r.Context(), sqlc.CreateStrategyParams{
-		Name:         req.Name,
-		StrategyType: req.StrategyType,
-		Configs:      req.Configs,
+		Name:           req.Name,
+		StrategyType:   req.StrategyType,
+		Configs:        req.Configs,
+		UploadSettings: uploadSettings,
 	})
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "failed to create strategy")
@@ -134,7 +168,8 @@ func (h *AdminStrategyHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	Created(w, strategyJSON(s))
 	writeAuditLog(h.db, r, "admin.strategy.create", "strategy", strconv.FormatInt(s.ID, 10), s.Name, map[string]any{
-		"strategy_type": s.StrategyType,
+		"strategy_type":   s.StrategyType,
+		"upload_settings": json.RawMessage(s.UploadSettings),
 	})
 }
 
@@ -183,11 +218,18 @@ func (h *AdminStrategyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		configs = req.Configs
 	}
 
+	uploadSettings, err := validateUploadSettings(req.UploadSettings)
+	if err != nil {
+		Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	s, err := h.db.UpdateStrategy(r.Context(), sqlc.UpdateStrategyParams{
-		ID:           id,
-		Name:         name,
-		StrategyType: strategyType,
-		Configs:      configs,
+		ID:             id,
+		Name:           name,
+		StrategyType:   strategyType,
+		Configs:        configs,
+		UploadSettings: uploadSettings,
 	})
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "failed to update strategy")
@@ -200,6 +242,7 @@ func (h *AdminStrategyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"after_name":           s.Name,
 		"before_strategy_type": existing.StrategyType,
 		"after_strategy_type":  s.StrategyType,
+		"upload_settings":      json.RawMessage(s.UploadSettings),
 	})
 }
 
@@ -237,11 +280,12 @@ func (h *AdminStrategyHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 func strategyJSON(s sqlc.Strategy) AdminStrategyResponse {
 	return AdminStrategyResponse{
-		ID:           s.ID,
-		Name:         s.Name,
-		StrategyType: s.StrategyType,
-		Configs:      json.RawMessage(s.Configs),
-		CreatedAt:    s.CreatedAt,
-		UpdatedAt:    s.UpdatedAt,
+		ID:             s.ID,
+		Name:           s.Name,
+		StrategyType:   s.StrategyType,
+		Configs:        json.RawMessage(s.Configs),
+		UploadSettings: json.RawMessage(s.UploadSettings),
+		CreatedAt:      s.CreatedAt,
+		UpdatedAt:      s.UpdatedAt,
 	}
 }

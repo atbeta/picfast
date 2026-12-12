@@ -103,11 +103,18 @@ export async function setAdminGroupStrategies(id: number, strategyIds: number[])
 // Strategies
 // ============================================================
 
+export interface AdminStrategyUploadSettings {
+  path_naming_rule?: string
+  file_naming_rule?: string
+  disable_thumbnails?: boolean
+}
+
 export interface AdminStrategy {
   id: number
   name: string
   strategy_type: string
   configs: Record<string, unknown>
+  upload_settings?: AdminStrategyUploadSettings
   created_at: string
   updated_at: string
 }
@@ -126,6 +133,7 @@ export async function createAdminStrategy(data: {
   name: string
   strategy_type: string
   configs: Record<string, unknown>
+  upload_settings?: AdminStrategyUploadSettings
 }): Promise<AdminStrategy> {
   const res = await api.post<ApiResponse<AdminStrategy>>('/admin/strategies', data)
   return res.data.data
@@ -133,7 +141,7 @@ export async function createAdminStrategy(data: {
 
 export async function updateAdminStrategy(
   id: number,
-  data: { name?: string; strategy_type?: string; configs?: Record<string, unknown> },
+  data: { name?: string; strategy_type?: string; configs?: Record<string, unknown>; upload_settings?: AdminStrategyUploadSettings },
 ): Promise<AdminStrategy> {
   const res = await api.put<ApiResponse<AdminStrategy>>(`/admin/strategies/${id}`, data)
   return res.data.data

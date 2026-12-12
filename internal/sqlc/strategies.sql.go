@@ -11,19 +11,25 @@ import (
 )
 
 const createStrategy = `-- name: CreateStrategy :one
-INSERT INTO strategies (name, strategy_type, configs)
-VALUES ($1, $2, $3)
-RETURNING id, name, strategy_type, configs, created_at, updated_at
+INSERT INTO strategies (name, strategy_type, configs, upload_settings)
+VALUES ($1, $2, $3, COALESCE($4::jsonb, '{}'::jsonb))
+RETURNING id, name, strategy_type, configs, created_at, updated_at, upload_settings
 `
 
 type CreateStrategyParams struct {
-	Name         string          `json:"name"`
-	StrategyType string          `json:"strategy_type"`
-	Configs      json.RawMessage `json:"configs"`
+	Name           string          `json:"name"`
+	StrategyType   string          `json:"strategy_type"`
+	Configs        json.RawMessage `json:"configs"`
+	UploadSettings []byte          `json:"upload_settings"`
 }
 
 func (q *Queries) CreateStrategy(ctx context.Context, arg CreateStrategyParams) (Strategy, error) {
-	row := q.db.QueryRow(ctx, createStrategy, arg.Name, arg.StrategyType, arg.Configs)
+	row := q.db.QueryRow(ctx, createStrategy,
+		arg.Name,
+		arg.StrategyType,
+		arg.Configs,
+		arg.UploadSettings,
+	)
 	var i Strategy
 	err := row.Scan(
 		&i.ID,
@@ -32,6 +38,7 @@ func (q *Queries) CreateStrategy(ctx context.Context, arg CreateStrategyParams) 
 		&i.Configs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.UploadSettings,
 	)
 	return i, err
 }
@@ -46,7 +53,7 @@ func (q *Queries) DeleteStrategy(ctx context.Context, id int64) error {
 }
 
 const getStrategyByID = `-- name: GetStrategyByID :one
-SELECT id, name, strategy_type, configs, created_at, updated_at FROM strategies WHERE id = $1
+SELECT id, name, strategy_type, configs, created_at, updated_at, upload_settings FROM strategies WHERE id = $1
 `
 
 func (q *Queries) GetStrategyByID(ctx context.Context, id int64) (Strategy, error) {
@@ -59,12 +66,13 @@ func (q *Queries) GetStrategyByID(ctx context.Context, id int64) (Strategy, erro
 		&i.Configs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.UploadSettings,
 	)
 	return i, err
 }
 
 const listStrategies = `-- name: ListStrategies :many
-SELECT id, name, strategy_type, configs, created_at, updated_at FROM strategies ORDER BY created_at DESC
+SELECT id, name, strategy_type, configs, created_at, updated_at, upload_settings FROM strategies ORDER BY created_at DESC
 `
 
 func (q *Queries) ListStrategies(ctx context.Context) ([]Strategy, error) {
@@ -83,6 +91,7 @@ func (q *Queries) ListStrategies(ctx context.Context) ([]Strategy, error) {
 			&i.Configs,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.UploadSettings,
 		); err != nil {
 			return nil, err
 		}
@@ -99,16 +108,18 @@ UPDATE strategies SET
     name = $2,
     strategy_type = $3,
     configs = $4,
+    upload_settings = COALESCE($5::jsonb, upload_settings),
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, name, strategy_type, configs, created_at, updated_at
+RETURNING id, name, strategy_type, configs, created_at, updated_at, upload_settings
 `
 
 type UpdateStrategyParams struct {
-	ID           int64           `json:"id"`
-	Name         string          `json:"name"`
-	StrategyType string          `json:"strategy_type"`
-	Configs      json.RawMessage `json:"configs"`
+	ID             int64           `json:"id"`
+	Name           string          `json:"name"`
+	StrategyType   string          `json:"strategy_type"`
+	Configs        json.RawMessage `json:"configs"`
+	UploadSettings []byte          `json:"upload_settings"`
 }
 
 func (q *Queries) UpdateStrategy(ctx context.Context, arg UpdateStrategyParams) (Strategy, error) {
@@ -117,6 +128,7 @@ func (q *Queries) UpdateStrategy(ctx context.Context, arg UpdateStrategyParams) 
 		arg.Name,
 		arg.StrategyType,
 		arg.Configs,
+		arg.UploadSettings,
 	)
 	var i Strategy
 	err := row.Scan(
@@ -126,6 +138,7 @@ func (q *Queries) UpdateStrategy(ctx context.Context, arg UpdateStrategyParams) 
 		&i.Configs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.UploadSettings,
 	)
 	return i, err
 }

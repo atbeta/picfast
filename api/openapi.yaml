@@ -1514,6 +1514,12 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStrategyRequest"
       responses:
         "200":
           description: OK
@@ -2420,12 +2426,35 @@ components:
           enum: [local, s3, kodo, oss, cos, webdav]
         configs:
           type: object
+        upload_settings:
+          $ref: "#/components/schemas/StrategyUploadSettings"
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+
+    StrategyUploadSettings:
+      type: object
+      description: >-
+        Per-strategy upload overrides. Empty or absent fields inherit the
+        group upload settings. Update requests that omit upload_settings
+        keep the stored value.
+      properties:
+        path_naming_rule:
+          type: string
+          maxLength: 255
+          description: Overrides the group path naming rule when non-empty.
+        file_naming_rule:
+          type: string
+          maxLength: 255
+          description: Overrides the group file naming rule when non-empty.
+        disable_thumbnails:
+          type: boolean
+          description: >-
+            When true, thumbnails are not persisted into this storage;
+            existing thumbnails are kept and /t/ URLs render on demand.
 
     CreateStrategyRequest:
       type: object
@@ -2438,6 +2467,8 @@ components:
           enum: [local, s3, kodo, oss, cos, webdav]
         configs:
           type: object
+        upload_settings:
+          $ref: "#/components/schemas/StrategyUploadSettings"
 
     StrategyListResponse:
       type: object

@@ -106,7 +106,7 @@ func (q *Queries) GetGroupByID(ctx context.Context, id int64) (Group, error) {
 }
 
 const getGroupStrategies = `-- name: GetGroupStrategies :many
-SELECT s.id, s.name, s.strategy_type, s.configs, s.created_at, s.updated_at FROM strategies s
+SELECT s.id, s.name, s.strategy_type, s.configs, s.created_at, s.updated_at, s.upload_settings FROM strategies s
 JOIN group_strategies gs ON s.id = gs.strategy_id
 WHERE gs.group_id = $1
 `
@@ -127,6 +127,7 @@ func (q *Queries) GetGroupStrategies(ctx context.Context, groupID int64) ([]Stra
 			&i.Configs,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.UploadSettings,
 		); err != nil {
 			return nil, err
 		}

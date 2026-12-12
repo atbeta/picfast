@@ -146,12 +146,13 @@ type AvailableStrategyResponse struct {
 }
 
 type AdminStrategyResponse struct {
-	ID           int64           `json:"id"`
-	Name         string          `json:"name"`
-	StrategyType string          `json:"strategy_type"`
-	Configs      json.RawMessage `json:"configs"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	ID             int64           `json:"id"`
+	Name           string          `json:"name"`
+	StrategyType   string          `json:"strategy_type"`
+	Configs        json.RawMessage `json:"configs"`
+	UploadSettings json.RawMessage `json:"upload_settings"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 // Admin - Settings

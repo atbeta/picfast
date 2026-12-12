@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atbeta/picfast/internal/domain"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,13 +24,16 @@ type InventoryItem struct {
 	StrategyName   string          `json:"strategy_name,omitempty"`
 	StrategyType   string          `json:"strategy_type,omitempty"`
 	StrategyConfig json.RawMessage `json:"-"`
-	ObjectPath     string          `json:"object_path"`
-	SizeBytes      int64           `json:"size_bytes"`
-	MimeType       string          `json:"mimetype"`
-	Extension      string          `json:"extension"`
-	MD5            string          `json:"md5"`
-	SHA1           string          `json:"sha1"`
-	CreatedAt      time.Time       `json:"created_at"`
+	// ThumbnailsDisabled is true when the strategy opts out of persisted
+	// thumbnails via upload_settings.disable_thumbnails.
+	ThumbnailsDisabled bool      `json:"thumbnails_disabled,omitempty"`
+	ObjectPath         string    `json:"object_path"`
+	SizeBytes          int64     `json:"size_bytes"`
+	MimeType           string    `json:"mimetype"`
+	Extension          string    `json:"extension"`
+	MD5                string    `json:"md5"`
+	SHA1               string    `json:"sha1"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 func (item InventoryItem) ThumbnailName() string {
@@ -71,6 +75,7 @@ func (s *PGInventorySource) ListImages(ctx context.Context, opts InventoryOption
 			COALESCE(strategies.name, ''),
 			COALESCE(strategies.strategy_type, ''),
 			COALESCE(strategies.configs, '{}'::jsonb),
+			COALESCE(strategies.upload_settings, '{}'::jsonb),
 			images.path,
 			images.name,
 			images.size_bytes,
@@ -94,6 +99,7 @@ func (s *PGInventorySource) ListImages(ctx context.Context, opts InventoryOption
 		var item InventoryItem
 		var strategyID sql.NullInt64
 		var imagePath, imageName string
+		var uploadSettings json.RawMessage
 		if err := rows.Scan(
 			&item.ImageID,
 			&item.Key,
@@ -101,6 +107,7 @@ func (s *PGInventorySource) ListImages(ctx context.Context, opts InventoryOption
 			&item.StrategyName,
 			&item.StrategyType,
 			&item.StrategyConfig,
+			&uploadSettings,
 			&imagePath,
 			&imageName,
 			&item.SizeBytes,
@@ -115,6 +122,7 @@ func (s *PGInventorySource) ListImages(ctx context.Context, opts InventoryOption
 		if strategyID.Valid {
 			item.StrategyID = &strategyID.Int64
 		}
+		item.ThumbnailsDisabled = domain.ParseStrategyUploadSettings(uploadSettings).DisableThumbnails
 		item.ObjectPath = joinObjectPath(imagePath, imageName)
 		items = append(items, item)
 	}

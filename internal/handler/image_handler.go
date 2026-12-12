@@ -570,6 +570,9 @@ func (h *ImageHandler) thumbnailStatus(ctx context.Context, img sqlc.Image) stri
 	defer func() { _ = store.Close() }()
 
 	if _, err := store.Read(ctx, service.ThumbnailObjectPath(img.Md5)); err != nil {
+		if service.IsNotFoundError(err) && domain.ParseStrategyUploadSettings(json.RawMessage(strategy.UploadSettings)).DisableThumbnails {
+			return "skipped"
+		}
 		if !service.IsNotFoundError(err) {
 			slog.Warn("pipeline: thumbnail read failed", "md5", img.Md5, "error", err)
 		}

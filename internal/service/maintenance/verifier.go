@@ -177,6 +177,13 @@ func (v Verifier) VerifyThumbnail(ctx context.Context, item InventoryItem) Thumb
 		}
 	}
 
+	if item.ThumbnailsDisabled {
+		// The strategy opts out of persisted thumbnails: absence is the
+		// intended state, so repair must not recreate the object.
+		check.Status = ThumbnailStatusSkipped
+		return check
+	}
+
 	check.Status = ThumbnailStatusMissing
 	return check
 }

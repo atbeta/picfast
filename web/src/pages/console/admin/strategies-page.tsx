@@ -64,6 +64,10 @@ interface StrategyForm {
   webdavURL: string
   // link mode (cloud backends only)
   linkModeProxy: boolean
+  // upload overrides (per-strategy, empty inherits the group setting)
+  usPathRule: string
+  usFileRule: string
+  usDisableThumbnails: boolean
 }
 
 function emptyForm(): StrategyForm {
@@ -98,6 +102,9 @@ function emptyForm(): StrategyForm {
     webdavPassword: '',
     webdavURL: '',
     linkModeProxy: false,
+    usPathRule: '',
+    usFileRule: '',
+    usDisableThumbnails: false,
   }
 }
 
@@ -198,6 +205,9 @@ function strategyToForm(s: AdminStrategy): StrategyForm {
     linkModeProxy: s.strategy_type === 'webdav'
       ? c.link_mode === 'direct'
       : c.link_mode === 'proxy',
+    usPathRule: s.upload_settings?.path_naming_rule || '',
+    usFileRule: s.upload_settings?.file_naming_rule || '',
+    usDisableThumbnails: Boolean(s.upload_settings?.disable_thumbnails),
   }
 }
 
@@ -268,10 +278,15 @@ export function AdminStrategiesPage() {
     setSaving(true)
     try {
       const configs = formToConfigs(form)
+      const upload_settings = {
+        ...(form.usPathRule.trim() && { path_naming_rule: form.usPathRule.trim() }),
+        ...(form.usFileRule.trim() && { file_naming_rule: form.usFileRule.trim() }),
+        ...(form.usDisableThumbnails && { disable_thumbnails: true }),
+      }
       if (editing) {
-        await updateAdminStrategy(editing.id, { name: form.name.trim(), strategy_type: form.type, configs })
+        await updateAdminStrategy(editing.id, { name: form.name.trim(), strategy_type: form.type, configs, upload_settings })
       } else {
-        await createAdminStrategy({ name: form.name.trim(), strategy_type: form.type, configs })
+        await createAdminStrategy({ name: form.name.trim(), strategy_type: form.type, configs, upload_settings })
       }
       setShowModal(false)
       await qc.invalidateQueries({ queryKey: ['admin-strategies'] })
@@ -571,6 +586,35 @@ export function AdminStrategiesPage() {
                 </div>
               </label>
             )}
+          </div>
+
+          <div className="mt-4 rounded-lg border border-border/60 p-3">
+            <h3 className="text-sm font-semibold text-foreground">{t('admin.uploadOverridesTitle')}</h3>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-foreground">{t('admin.uploadOverridePathRule')}</label>
+                <input value={form.usPathRule} onChange={(e) => update('usPathRule', e.target.value)} placeholder={t('admin.uploadOverrideInheritPlaceholder')} className={inputCls} />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-foreground">{t('admin.uploadOverrideFileRule')}</label>
+                <input value={form.usFileRule} onChange={(e) => update('usFileRule', e.target.value)} placeholder={t('admin.uploadOverrideInheritPlaceholder')} className={inputCls} />
+              </div>
+              <p className="col-span-2 text-xs text-muted-foreground">
+                {t('admin.uploadOverridePlaceholdersHint')}
+              </p>
+            </div>
+            <label className="mt-3 flex items-start gap-3 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={form.usDisableThumbnails}
+                onChange={(e) => update('usDisableThumbnails', e.target.checked)}
+                className="mt-0.5 size-4 rounded border-input"
+              />
+              <div className="space-y-1">
+                <span className="font-medium">{t('admin.uploadOverrideDisableThumbnails')}</span>
+                <p className="text-xs text-muted-foreground">{t('admin.uploadOverrideDisableThumbnailsHint')}</p>
+              </div>
+            </label>
           </div>
 
           <div className="mt-5 flex justify-end gap-2 border-t border-border/60 pt-4">

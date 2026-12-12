@@ -137,6 +137,7 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 	if err != nil {
 		return nil, err
 	}
+	uploadSettings := domain.ParseStrategyUploadSettings(json.RawMessage(strategy.UploadSettings))
 
 	// Step 5: Rate limiting
 	if err := s.checkRateLimit(ctx, identity.userID, params.ClientIP, &groupConfig); err != nil {
@@ -155,9 +156,17 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 	}
 
 	// Step 7: Generate path and filename
+	pathRule := groupConfig.PathNamingRule
+	fileRule := groupConfig.FileNamingRule
+	if uploadSettings.PathNamingRule != "" {
+		pathRule = uploadSettings.PathNamingRule
+	}
+	if uploadSettings.FileNamingRule != "" {
+		fileRule = uploadSettings.FileNamingRule
+	}
 	pathname := GeneratePathname(
-		groupConfig.PathNamingRule,
-		groupConfig.FileNamingRule,
+		pathRule,
+		fileRule,
 		ext,
 		ComputeMD5(params.FileData),
 		identity.userID,
@@ -202,22 +211,30 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 	}
 	defer func() { _ = store.Close() }()
 	thumbErrCh := make(chan error, 1)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				thumbErrCh <- fmt.Errorf("thumbnail generation panicked: %v", r)
-			}
+	if uploadSettings.DisableThumbnails {
+		// The strategy opts out of persisted thumbnails: nothing is rendered
+		// or written, and /t/<md5>.png renders on demand instead.
+		thumbErrCh <- nil
+	} else {
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					thumbErrCh <- fmt.Errorf("thumbnail generation panicked: %v", r)
+				}
+			}()
+			thumbErrCh <- StoreThumbnail(ctx, store, fileData, ext, md5Hash)
 		}()
-		thumbErrCh <- StoreThumbnail(ctx, store, fileData, ext, md5Hash)
-	}()
+	}
 	waitThumbnail := sync.OnceValue(func() error { return <-thumbErrCh })
 	defer func() { _ = waitThumbnail() }()
 	var strategyPublicURL string
 	if !dedup {
 		if err := store.Write(ctx, pathname, fileData, mimetypeFromExt(ext)); err != nil {
 			_ = waitThumbnail()
-			if delErr := store.Delete(ctx, ThumbnailObjectPath(md5Hash)); delErr != nil && !isNotFoundError(delErr) {
-				slog.Warn("thumbnail rollback cleanup failed", "path", ThumbnailObjectPath(md5Hash), "error", delErr)
+			if !uploadSettings.DisableThumbnails {
+				if delErr := store.Delete(ctx, ThumbnailObjectPath(md5Hash)); delErr != nil && !isNotFoundError(delErr) {
+					slog.Warn("thumbnail rollback cleanup failed", "path", ThumbnailObjectPath(md5Hash), "error", delErr)
+				}
 			}
 			return nil, fmt.Errorf("failed to write file: %w", err)
 		}
@@ -299,8 +316,10 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 	if err != nil {
 		if !dedup {
 			_ = waitThumbnail()
-			if delErr := store.Delete(ctx, ThumbnailObjectPath(md5Hash)); delErr != nil && !isNotFoundError(delErr) {
-				slog.Warn("thumbnail rollback cleanup failed", "path", ThumbnailObjectPath(md5Hash), "error", delErr)
+			if !uploadSettings.DisableThumbnails {
+				if delErr := store.Delete(ctx, ThumbnailObjectPath(md5Hash)); delErr != nil && !isNotFoundError(delErr) {
+					slog.Warn("thumbnail rollback cleanup failed", "path", ThumbnailObjectPath(md5Hash), "error", delErr)
+				}
 			}
 			store, delErr := s.getStorage(strategy)
 			if delErr != nil {
@@ -352,7 +371,9 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 	// was written into the image's storage strategy. Runs on dedup too so
 	// the thumbnail object exists for every image sharing the md5.
 	thumbStatus := "completed"
-	if thumbErr := waitThumbnail(); thumbErr != nil {
+	if uploadSettings.DisableThumbnails {
+		thumbStatus = "skipped"
+	} else if thumbErr := waitThumbnail(); thumbErr != nil {
 		slog.Warn("thumbnail generation failed", "md5", md5Hash, "error", thumbErr)
 		thumbStatus = "failed"
 	}

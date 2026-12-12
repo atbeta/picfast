@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -419,8 +420,10 @@ func (h *FileHandler) regenerateThumbnail(ctx context.Context, images []sqlc.Ima
 			_ = store.Close()
 			return nil, err
 		}
-		if err := store.Write(ctx, service.ThumbnailObjectPath(md5), png, "image/png"); err != nil {
-			slog.Warn("thumbnail write-back failed", "md5", md5, "error", err)
+		if !domain.ParseStrategyUploadSettings(json.RawMessage(strategy.UploadSettings)).DisableThumbnails {
+			if err := store.Write(ctx, service.ThumbnailObjectPath(md5), png, "image/png"); err != nil {
+				slog.Warn("thumbnail write-back failed", "md5", md5, "error", err)
+			}
 		}
 		_ = store.Close()
 		return png, nil
