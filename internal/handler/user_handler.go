@@ -224,10 +224,15 @@ func (h *UserHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		// A password change has to end every other session: an attacker who
 		// already holds a refresh token would otherwise keep access for the
 		// full 7-day refresh TTL, and the owner would have no way to cut it
-		// off. The caller is logged out too and must sign in again.
+		// off. The browser must lose its cookies too: the access cookie would
+		// otherwise remain acceptable for its remaining TTL and silently bypass
+		// the forced re-authentication signalled by reauth_required. The caller
+		// is logged out as well and must sign in again.
 		if err := h.db.DeleteAllUserRefreshTokens(r.Context(), userID); err != nil {
 			slog.Error("failed to revoke refresh tokens after password change", "user_id", userID, "error", err)
 		}
+		clearAccessTokenCookie(w, r)
+		clearRefreshTokenCookie(w, r)
 		writeAuditLog(h.db, r, "user.password_change", "user", strconv.FormatInt(userID, 10), updated.Email, nil)
 	}
 

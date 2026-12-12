@@ -22,6 +22,24 @@ func tokenField(t *testing.T, rec *httptest.ResponseRecorder, key string) string
 	return v
 }
 
+func requireClearedCookie(t *testing.T, rec *httptest.ResponseRecorder, name string) {
+	t.Helper()
+	cookies := rec.Result().Cookies()
+	var found *http.Cookie
+	for _, cookie := range cookies {
+		if cookie.Name == name {
+			found = cookie
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("missing %s clearing cookie", name)
+	}
+	if found.Value != "" && found.MaxAge >= 0 {
+		t.Fatalf("%s cookie is not cleared: value=%q max_age=%d", name, found.Value, found.MaxAge)
+	}
+}
+
 func loginAs(t *testing.T, env *testEnv, email, password string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := doReq(env.Router, newJSONReq(t, http.MethodPost, "/api/v1/auth/login", map[string]string{
@@ -65,6 +83,8 @@ func TestUpdateProfilePasswordRequiresCurrentPassword(t *testing.T) {
 	if ok.Code != http.StatusOK {
 		t.Fatalf("status with correct current password = %d, want 200; body: %s", ok.Code, ok.Body.String())
 	}
+	requireClearedCookie(t, ok, "picfast_token")
+	requireClearedCookie(t, ok, "picfast_refresh")
 
 	data := respDataMap(t, parseResp(t, ok))
 	if data["reauth_required"] != true {

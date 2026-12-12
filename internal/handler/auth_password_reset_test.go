@@ -51,6 +51,8 @@ func TestForgotAndResetPasswordFlow(t *testing.T) {
 	if resetRec.Code != http.StatusOK {
 		t.Fatalf("reset status = %d, want 200; body: %s", resetRec.Code, resetRec.Body.String())
 	}
+	requireClearedCookie(t, resetRec, "picfast_token")
+	requireClearedCookie(t, resetRec, "picfast_refresh")
 
 	oldLoginReq := newJSONReq(t, http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"email":    "test@example.com",

@@ -568,6 +568,10 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeAuditLog(h.db, r, "user.password_reset", "user", strconv.FormatInt(stored.UserID, 10), "", nil)
+	// Resetting the password revoked every session, so the browser must not
+	// keep the old credential cookies.
+	clearAccessTokenCookie(w, r)
+	clearRefreshTokenCookie(w, r)
 	SuccessMessage(w, "password reset successfully")
 }
 
