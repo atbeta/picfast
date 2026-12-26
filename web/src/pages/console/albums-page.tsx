@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Plus, Pencil, Trash2, Image as ImageIcon, ChevronLeft, ChevronRight, FolderOpen } from 'lucide-react'
@@ -14,7 +13,6 @@ import { Button } from '@/components/ui/button'
 export function AlbumsPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const [page, setPage] = useState(1)
   const pageSize = 24
 
@@ -94,7 +92,7 @@ export function AlbumsPage() {
   )
 
   const viewAlbumImages = (album: { id: number; name: string }) => {
-    navigate(`/console/images?album_id=${album.id}`)
+    window.location.assign(`/gallery?album_id=${album.id}`)
   }
 
   return (

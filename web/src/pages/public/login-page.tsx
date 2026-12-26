@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { TFunction } from 'i18next'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod/v4'
@@ -31,7 +31,6 @@ function mapLoginApiMessage(raw: string | undefined, t: TFunction): string {
 export function LoginPage() {
   const { t, i18n } = useTranslation()
   const { login, verifyTotp } = useAuth()
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [serverError, setServerError] = useState('')
   const [totpChallenge, setTotpChallenge] = useState<string | null>(null)
@@ -89,7 +88,7 @@ export function LoginPage() {
         setUseRecoveryCode(false)
         return
       }
-      navigate('/console', { replace: true })
+      window.location.assign('/gallery')
     } catch (err: unknown) {
       const raw = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
       setServerError(mapLoginApiMessage(raw, t))
@@ -118,7 +117,7 @@ export function LoginPage() {
     try {
       const factor = useRecoveryCode ? { recovery_code: totpCode.trim() } : { code: totpCode.trim() }
       await verifyTotp(totpChallenge, factor)
-      navigate('/console', { replace: true })
+      window.location.assign('/gallery')
     } catch (err: unknown) {
       const raw = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
       const key = raw?.trim().toLowerCase()

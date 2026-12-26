@@ -453,7 +453,7 @@ URL to file: %url%`,
         <div className="rounded-xl border border-border bg-card p-6 shadow-sm space-y-5">
           <h2 className="text-lg font-semibold">{t('webhooks.title', { defaultValue: 'Webhooks' })}</h2>
           <p className="text-sm text-muted-foreground">{t('webhooks.emptyDesc', { defaultValue: '创建 Webhook 后将事件推送到外部服务（如 n8n、Zapier）。' })}</p>
-          <Link to="/console/webhooks" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
+          <Link to="/settings/webhooks" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
             <Webhook className="size-4" />
             {t('webhooks.title', { defaultValue: 'Webhooks' })}
           </Link>

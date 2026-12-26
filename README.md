@@ -125,5 +125,6 @@ make docker-down
 | 环境变量 | [.env.example](.env.example) |
 | OpenAPI | 启动后访问 `/docs`、`/openapi.yaml` |
 | MCP | [docs/mcp-api.md](docs/mcp-api.md) |
+| 皮肤系统与皮肤开发 | [docs/skins.md](docs/skins.md) |
 | 备份、巡检与恢复（CLI） | [docs/maintenance.md](docs/maintenance.md) |
 | 镜像发布与回滚 | [docs/release-playbook.md](docs/release-playbook.md) |

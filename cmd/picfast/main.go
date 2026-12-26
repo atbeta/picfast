@@ -110,7 +110,7 @@ func main() {
 
 	var spaHandler *handler.SPAHandler
 	if webDir := resolveWebDir(cfg.Server.WebDir); webDir != "" {
-		spaHandler = handler.NewSPAHandler(os.DirFS(webDir))
+		spaHandler = handler.NewSPAHandler(os.DirFS(webDir), webDir, cfg)
 		slog.Info("serving frontend", "dir", webDir)
 	}
 

@@ -238,7 +238,7 @@ export function AdminDashboardPage() {
                 <div>
                   <dt className="text-xs text-muted-foreground mb-1">{t('admin.observabilityPendingModeration', { defaultValue: '待审核' })}</dt>
                   <dd className="font-medium text-foreground">
-                    <Link to="/console/admin/moderation" className="hover:text-primary transition-colors">
+                    <Link to="/admin/moderation" className="hover:text-primary transition-colors">
                       {observability.usage.pending_moderation}
                     </Link>
                   </dd>

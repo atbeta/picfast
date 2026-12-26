@@ -35,32 +35,32 @@ func (h *AdminSettingHandler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateSettingsRequest struct {
-	AppName                  *string          `json:"app_name"`
-	AppURL                   *string          `json:"app_url"`
-	SiteDescription          *string          `json:"site_description"`
-	FaviconURL               *string          `json:"favicon_url"`
-	AllowGuestUpload         *bool            `json:"allow_guest_upload"`
-	GuestCapacityBytes       *int64           `json:"guest_capacity_bytes"`
-	AllowRegistration        *bool            `json:"allow_registration"`
-	AllowOauthRegistration   *bool            `json:"allow_oauth_registration"`
-	AllowUserImageProcessing *bool            `json:"allow_user_image_processing"`
-	SkipImageProcessing      *bool            `json:"skip_image_processing"`
-	RequireEmailVerification *bool            `json:"require_email_verification"`
-	UserInitialCapacity      *int64           `json:"user_initial_capacity"`
-	DefaultImageTTL          *string          `json:"default_image_ttl"`
-	GuestImageTTL            *string          `json:"guest_image_ttl"`
-	ModerationMode           *string          `json:"moderation_mode"`
-	FooterText1              *string          `json:"footer_text_1"`
-	FooterLink1              *string          `json:"footer_link_1"`
-	FooterText2              *string          `json:"footer_text_2"`
-	FooterLink2              *string          `json:"footer_link_2"`
-	ShowPoweredBy            *bool            `json:"show_powered_by"`
-	GuestUploadNoticeTitle   *string          `json:"guest_upload_notice_title"`
-	GuestUploadNoticeSubtitle *string         `json:"guest_upload_notice_subtitle"`
-	ShowLoginLink            *bool            `json:"show_login_link"`
-	AnalyticsProvider        *string          `json:"analytics_provider"`
-	AnalyticsConfig          *json.RawMessage `json:"analytics_config"`
-	ThemeConfig              *json.RawMessage `json:"theme_config"`
+	AppName                   *string          `json:"app_name"`
+	AppURL                    *string          `json:"app_url"`
+	SiteDescription           *string          `json:"site_description"`
+	FaviconURL                *string          `json:"favicon_url"`
+	AllowGuestUpload          *bool            `json:"allow_guest_upload"`
+	GuestCapacityBytes        *int64           `json:"guest_capacity_bytes"`
+	AllowRegistration         *bool            `json:"allow_registration"`
+	AllowOauthRegistration    *bool            `json:"allow_oauth_registration"`
+	AllowUserImageProcessing  *bool            `json:"allow_user_image_processing"`
+	SkipImageProcessing       *bool            `json:"skip_image_processing"`
+	RequireEmailVerification  *bool            `json:"require_email_verification"`
+	UserInitialCapacity       *int64           `json:"user_initial_capacity"`
+	DefaultImageTTL           *string          `json:"default_image_ttl"`
+	GuestImageTTL             *string          `json:"guest_image_ttl"`
+	ModerationMode            *string          `json:"moderation_mode"`
+	FooterText1               *string          `json:"footer_text_1"`
+	FooterLink1               *string          `json:"footer_link_1"`
+	FooterText2               *string          `json:"footer_text_2"`
+	FooterLink2               *string          `json:"footer_link_2"`
+	ShowPoweredBy             *bool            `json:"show_powered_by"`
+	GuestUploadNoticeTitle    *string          `json:"guest_upload_notice_title"`
+	GuestUploadNoticeSubtitle *string          `json:"guest_upload_notice_subtitle"`
+	ShowLoginLink             *bool            `json:"show_login_link"`
+	AnalyticsProvider         *string          `json:"analytics_provider"`
+	AnalyticsConfig           *json.RawMessage `json:"analytics_config"`
+	ThemeConfig               *json.RawMessage `json:"theme_config"`
 }
 
 func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +252,7 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 }
 
 // settingsDiff 计算 before/after 的顶层字段级差异，避免在审计日志中写入全量快照
-//（全量快照会携带 analytics_config 等敏感配置的完整内容）。
+// （全量快照会携带 analytics_config 等敏感配置的完整内容）。
 // 嵌套 JSON 字段（analytics_config、theme_config）发生变更时整体记录 before/after 值。
 func settingsDiff(before, after map[string]interface{}) map[string]any {
 	changes := make(map[string]any, len(after))
@@ -264,35 +264,55 @@ func settingsDiff(before, after map[string]interface{}) map[string]any {
 	return changes
 }
 
+func (h *AdminSettingHandler) SaveThemeConfig(r *http.Request, themeConfig json.RawMessage) error {
+	if len(themeConfig) == 0 {
+		themeConfig = json.RawMessage(`{}`)
+	}
+	if err := validateThemeConfig(themeConfig); err != nil {
+		return err
+	}
+	before := h.settingsResponse(false)
+	h.setter.SetThemeConfig(cloneRawMessage(themeConfig))
+	if err := h.persist(r.Context()); err != nil {
+		return err
+	}
+	after := h.settingsResponse(false)
+	_, app := h.config.RuntimeSnapshot()
+	writeAuditLog(h.queries, r, "admin.settings.update", "site_settings", "1", app.Name, map[string]any{
+		"changes": settingsDiff(before, after),
+	})
+	return nil
+}
+
 func (h *AdminSettingHandler) persist(ctx context.Context) error {
 	server, app := h.config.RuntimeSnapshot()
 	_, err := h.queries.UpsertSiteSettings(ctx, sqlc.UpsertSiteSettingsParams{
-		AppName:                  app.Name,
-		AppUrl:                   server.BaseURL,
-		AllowGuestUpload:         app.AllowGuestUpload,
-		GuestCapacityBytes:       app.GuestCapacityBytes,
-		AllowRegistration:        app.AllowRegistration,
-		AllowOauthRegistration:   app.AllowOauthRegistration,
-		AllowUserImageProcessing: app.AllowUserImageProcessing,
-		SkipImageProcessing:      app.SkipImageProcessing,
-		RequireEmailVerification: app.RequireEmailVerification,
-		UserInitialCapacity:      app.UserInitialCapacity,
-		DefaultImageTtl:          app.DefaultImageTTL.String(),
-		GuestImageTtl:            app.GuestImageTTL.String(),
-		ModerationMode:           app.ModerationMode,
-		SiteDescription:          app.SiteDescription,
-		FaviconUrl:               app.FaviconURL,
-		FooterText1:              app.FooterText1,
-		FooterLink1:              app.FooterLink1,
-		FooterText2:              app.FooterText2,
-		FooterLink2:              app.FooterLink2,
-		ShowPoweredBy:            app.ShowPoweredBy,
-		GuestUploadNoticeTitle:   app.GuestUploadNoticeTitle,
+		AppName:                   app.Name,
+		AppUrl:                    server.BaseURL,
+		AllowGuestUpload:          app.AllowGuestUpload,
+		GuestCapacityBytes:        app.GuestCapacityBytes,
+		AllowRegistration:         app.AllowRegistration,
+		AllowOauthRegistration:    app.AllowOauthRegistration,
+		AllowUserImageProcessing:  app.AllowUserImageProcessing,
+		SkipImageProcessing:       app.SkipImageProcessing,
+		RequireEmailVerification:  app.RequireEmailVerification,
+		UserInitialCapacity:       app.UserInitialCapacity,
+		DefaultImageTtl:           app.DefaultImageTTL.String(),
+		GuestImageTtl:             app.GuestImageTTL.String(),
+		ModerationMode:            app.ModerationMode,
+		SiteDescription:           app.SiteDescription,
+		FaviconUrl:                app.FaviconURL,
+		FooterText1:               app.FooterText1,
+		FooterLink1:               app.FooterLink1,
+		FooterText2:               app.FooterText2,
+		FooterLink2:               app.FooterLink2,
+		ShowPoweredBy:             app.ShowPoweredBy,
+		GuestUploadNoticeTitle:    app.GuestUploadNoticeTitle,
 		GuestUploadNoticeSubtitle: app.GuestUploadNoticeSubtitle,
-		ShowLoginLink:            app.ShowLoginLink,
-		AnalyticsProvider:        app.AnalyticsProvider,
-		AnalyticsConfig:          normalizedRawMessage(app.AnalyticsConfig),
-		ThemeConfig:              normalizedRawMessage(app.ThemeConfig),
+		ShowLoginLink:             app.ShowLoginLink,
+		AnalyticsProvider:         app.AnalyticsProvider,
+		AnalyticsConfig:           normalizedRawMessage(app.AnalyticsConfig),
+		ThemeConfig:               normalizedRawMessage(app.ThemeConfig),
 	})
 	return err
 }
@@ -300,32 +320,32 @@ func (h *AdminSettingHandler) persist(ctx context.Context) error {
 func (h *AdminSettingHandler) settingsResponse(includeMailReady bool) map[string]interface{} {
 	server, app := h.config.RuntimeSnapshot()
 	resp := map[string]interface{}{
-		"app_name":                    app.Name,
-		"app_url":                     server.BaseURL,
-		"site_description":            app.SiteDescription,
-		"favicon_url":                 app.FaviconURL,
-		"allow_guest_upload":          app.AllowGuestUpload,
-		"guest_capacity_bytes":        app.GuestCapacityBytes,
-		"allow_registration":          app.AllowRegistration,
-		"allow_oauth_registration":    app.AllowOauthRegistration,
-		"allow_user_image_processing": app.AllowUserImageProcessing,
-		"skip_image_processing":       app.SkipImageProcessing,
-		"require_email_verification":  app.RequireEmailVerification,
-		"user_initial_capacity":       app.UserInitialCapacity,
-		"default_image_ttl":           app.DefaultImageTTL.String(),
-		"guest_image_ttl":             app.GuestImageTTL.String(),
-		"moderation_mode":             app.ModerationMode,
-		"footer_text_1":               app.FooterText1,
-		"footer_link_1":               app.FooterLink1,
-		"footer_text_2":               app.FooterText2,
-		"footer_link_2":               app.FooterLink2,
-		"show_powered_by":             app.ShowPoweredBy,
-		"guest_upload_notice_title":   app.GuestUploadNoticeTitle,
+		"app_name":                     app.Name,
+		"app_url":                      server.BaseURL,
+		"site_description":             app.SiteDescription,
+		"favicon_url":                  app.FaviconURL,
+		"allow_guest_upload":           app.AllowGuestUpload,
+		"guest_capacity_bytes":         app.GuestCapacityBytes,
+		"allow_registration":           app.AllowRegistration,
+		"allow_oauth_registration":     app.AllowOauthRegistration,
+		"allow_user_image_processing":  app.AllowUserImageProcessing,
+		"skip_image_processing":        app.SkipImageProcessing,
+		"require_email_verification":   app.RequireEmailVerification,
+		"user_initial_capacity":        app.UserInitialCapacity,
+		"default_image_ttl":            app.DefaultImageTTL.String(),
+		"guest_image_ttl":              app.GuestImageTTL.String(),
+		"moderation_mode":              app.ModerationMode,
+		"footer_text_1":                app.FooterText1,
+		"footer_link_1":                app.FooterLink1,
+		"footer_text_2":                app.FooterText2,
+		"footer_link_2":                app.FooterLink2,
+		"show_powered_by":              app.ShowPoweredBy,
+		"guest_upload_notice_title":    app.GuestUploadNoticeTitle,
 		"guest_upload_notice_subtitle": app.GuestUploadNoticeSubtitle,
-		"show_login_link":             app.ShowLoginLink,
-		"analytics_provider":          app.AnalyticsProvider,
-		"analytics_config":            normalizedRawMessage(app.AnalyticsConfig),
-		"theme_config":                normalizedRawMessage(app.ThemeConfig),
+		"show_login_link":              app.ShowLoginLink,
+		"analytics_provider":           app.AnalyticsProvider,
+		"analytics_config":             normalizedRawMessage(app.AnalyticsConfig),
+		"theme_config":                 normalizedRawMessage(app.ThemeConfig),
 	}
 	if includeMailReady {
 		resp["require_email_verification"] = app.RequireEmailVerification && h.mailReady
@@ -333,6 +353,8 @@ func (h *AdminSettingHandler) settingsResponse(includeMailReady bool) map[string
 	}
 	return resp
 }
+
+var skinIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 func validateThemeConfig(raw json.RawMessage) error {
 	if len(normalizedRawMessage(raw)) == 0 {
@@ -343,12 +365,40 @@ func validateThemeConfig(raw json.RawMessage) error {
 		return &badRequestError{"invalid theme_config"}
 	}
 	for key := range cfg {
-		if key != "custom_css" {
+		switch key {
+		case "custom_css", "mode", "accent_color", "skin", "ambient_color":
+		default:
 			return &badRequestError{"theme_config contains unknown field"}
 		}
 	}
-	if css, ok := cfg["custom_css"].(string); ok && len(css) > 20000 {
-		return &badRequestError{"theme_config custom_css is too large"}
+	if v, exists := cfg["custom_css"]; exists {
+		css, ok := v.(string)
+		if !ok || len(css) > 20000 || strings.Contains(strings.ToLower(css), "</style") {
+			return &badRequestError{"theme_config custom_css is invalid or too large"}
+		}
+	}
+	if v, exists := cfg["mode"]; exists {
+		mode, ok := v.(string)
+		if !ok || (mode != "light" && mode != "dark" && mode != "system") {
+			return &badRequestError{"theme_config mode must be light, dark or system"}
+		}
+	}
+	if v, exists := cfg["accent_color"]; exists {
+		color, ok := v.(string)
+		if !ok || (strings.TrimSpace(color) != "" && !isSafeCSSColor(color)) {
+			return &badRequestError{"theme_config accent_color is not a safe color"}
+		}
+	}
+	if v, exists := cfg["skin"]; exists {
+		skin, ok := v.(string)
+		if !ok || (skin != "" && !skinIDPattern.MatchString(skin)) {
+			return &badRequestError{"theme_config skin id is invalid"}
+		}
+	}
+	if v, exists := cfg["ambient_color"]; exists {
+		if _, ok := v.(bool); !ok {
+			return &badRequestError{"theme_config ambient_color must be a boolean"}
+		}
 	}
 	return nil
 }

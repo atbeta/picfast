@@ -41,7 +41,7 @@ export function AdminSiteSettingsPage() {
       guest_upload_notice_title: form.guest_upload_notice_title,
       guest_upload_notice_subtitle: form.guest_upload_notice_subtitle,
       show_login_link: form.show_login_link,
-      theme_config: themePayload(form),
+      theme_config: themePayload(form, state.data?.theme_config),
       analytics_provider: form.analytics_provider,
       analytics_config: analyticsPayload(form),
     }),

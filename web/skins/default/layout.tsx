@@ -1,0 +1,273 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { Sun, Moon, ChevronDown, UploadCloud, RotateCw, X } from 'lucide-react'
+
+import { getKit, type KitBoot } from './kit-types'
+import { useSkinSession, useUploadQueueOptional } from './skin-context'
+
+export function SkinShell({ children, ambientHue }: { children: ReactNode; ambientHue?: { h: number; s: number } | null }) {
+  const { t, i18n } = useTranslation()
+  const kit = getKit()
+  const boot: KitBoot = kit.boot
+  const location = useLocation()
+  const { user } = useSkinSession()
+  const queue = useUploadQueueOptional()
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => kit.theme())
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [dragActive, setDragActive] = useState(false)
+  const dragDepth = useRef(0)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => kit.onThemeChange((resolved) => setResolvedTheme(resolved)), [kit])
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [])
+
+  const handlePaste = useCallback((e: ClipboardEvent) => {
+    if (!user || !queue) return
+    const target = e.target as HTMLElement | null
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+    const files: File[] = []
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      if (it.kind === 'file' && it.type.startsWith('image/')) {
+        const f = it.getAsFile()
+        if (f) files.push(f)
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault()
+      queue.enqueue(files)
+    }
+  }, [user, queue])
+
+  useEffect(() => {
+    document.addEventListener('paste', handlePaste)
+    return () => document.removeEventListener('paste', handlePaste)
+  }, [handlePaste])
+
+  const appName = boot.app_name?.trim() || 'PicFast'
+  const logoSrc = boot.favicon_url?.trim() || '/favicon-default.svg'
+  const canDropUpload = !!user && !!queue
+
+  const ambientStyle = ambientHue
+    ? ({ '--pf-ambient': `hsla(${ambientHue.h}, ${ambientHue.s}%, 62%, ${resolvedTheme === 'dark' ? 0.14 : 0.16})` } as React.CSSProperties)
+    : undefined
+
+  const navItems = [
+    { to: '/gallery', label: t('skin.gallery') },
+    { to: '/upload', label: t('skin.uploadPage') },
+    { to: '/albums', label: t('skin.albumsPage') },
+    { to: '/tags', label: t('skin.tagsPage') },
+  ]
+
+  return (
+    <div
+      className="pf-skin-root flex min-h-dvh flex-col"
+      style={ambientStyle}
+      onDragEnter={(e) => {
+        if (!canDropUpload) return
+        e.preventDefault()
+        dragDepth.current += 1
+        setDragActive(true)
+      }}
+      onDragOver={(e) => {
+        if (canDropUpload) e.preventDefault()
+      }}
+      onDragLeave={(e) => {
+        if (!canDropUpload) return
+        e.preventDefault()
+        dragDepth.current = Math.max(0, dragDepth.current - 1)
+        if (dragDepth.current === 0) setDragActive(false)
+      }}
+      onDrop={(e) => {
+        if (!canDropUpload || e.defaultPrevented) return
+        e.preventDefault()
+        dragDepth.current = 0
+        setDragActive(false)
+        const files = Array.from(e.dataTransfer.files || []).filter((f) => f.type.startsWith('image/'))
+        if (files.length) queue.enqueue(files)
+      }}
+    >
+      <header className="sticky top-0 z-30 border-b border-border/35 bg-background/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-8">
+          <div className="flex min-w-0 items-center gap-7">
+            <Link to="/gallery" className="flex min-w-0 items-center gap-2.5">
+              <img
+                src={logoSrc}
+                alt=""
+                className="size-7 shrink-0 rounded-lg object-cover ring-1 ring-border/50"
+                onError={(e) => {
+                  e.currentTarget.src = '/favicon-default.svg'
+                }}
+              />
+              <span className="truncate text-[15px] font-semibold tracking-tight">{appName}</span>
+            </Link>
+            {user && (
+              <nav className="hidden items-center gap-1 sm:flex">
+                {navItems.map((item) => {
+                  const active = location.pathname === item.to || (item.to === '/gallery' && location.pathname.startsWith('/images/'))
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                        active ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  )
+                })}
+              </nav>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => kit.setTheme(kit.theme() === 'dark' ? 'light' : 'dark')}
+              className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              title={t('common.theme')}
+            >
+              {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = i18n.language?.startsWith('zh') ? 'en-US' : 'zh-CN'
+                void i18n.changeLanguage(next)
+                kit.setLocale(next)
+              }}
+              className="h-9 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {i18n.language?.startsWith('zh') ? 'EN' : '中'}
+            </button>
+
+            {user ? (
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((v) => !v)}
+                  className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card py-1 pl-2.5 pr-2 text-xs font-medium hover:bg-muted/50"
+                >
+                  <span className="max-w-[120px] truncate">{user.name || user.email}</span>
+                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                </button>
+                {menuOpen && (
+                  <div className="pf-skin-mat absolute right-0 top-full mt-2 w-44 rounded-xl p-1.5 shadow-lg">
+                    <a href="/settings/account" className="block rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
+                      {t('skin.settingsTitle')}
+                    </a>
+                    {user.role === 'admin' && (
+                      <a href="/admin" className="block rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
+                        {t('skin.adminTitle')}
+                      </a>
+                    )}
+                    <div className="my-1 h-px bg-border/60" />
+                    <button
+                      type="button"
+                      onClick={() => void kit.logout()}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
+                    >
+                      {t('skin.logout')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                {(boot.show_login_link ?? true) && (
+                  <a href="/login" className="rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+                    {t('skin.loginAction')}
+                  </a>
+                )}
+                {boot.allow_registration && (
+                  <a href="/register" className="rounded-lg bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                    {t('skin.registerAction')}
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {user && (
+          <nav className="flex items-center gap-1 overflow-x-auto border-t border-border/25 px-4 py-2 sm:hidden">
+            {navItems.map((item) => (
+              <Link key={item.to} to={item.to} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted">
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </header>
+
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-7 sm:px-8 sm:py-10">{children}</main>
+
+      <footer className="mx-auto w-full max-w-[1440px] px-4 pb-8 pt-4 text-xs text-muted-foreground/80 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/30 pt-5">
+          <span>{boot.site_description || appName}</span>
+          {boot.footer_text_1 && (
+            boot.footer_link_1 ? (
+              <a href={boot.footer_link_1} className="hover:underline" target="_blank" rel="noreferrer">{boot.footer_text_1}</a>
+            ) : (
+              <span>{boot.footer_text_1}</span>
+            )
+          )}
+        </div>
+      </footer>
+
+      {dragActive && canDropUpload && (
+        <div className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary/60 bg-background/85 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-3 text-center">
+            <UploadCloud className="size-12 text-primary" />
+            <p className="text-lg font-semibold">{t('skin.dropToUpload')}</p>
+          </div>
+        </div>
+      )}
+
+      {queue && queue.items.some((it) => it.status === 'pending' || it.status === 'uploading' || it.status === 'error') && (
+        <div className="pf-skin-mat fixed bottom-4 right-4 z-40 w-[min(92vw,380px)] rounded-2xl p-4 shadow-xl">
+          <div className="mb-3 flex items-center justify-between text-xs font-semibold">
+            <span>{t('skin.uploadingCount', { count: queue.activeCount })}</span>
+            <button type="button" onClick={queue.clearFinished} className="text-muted-foreground hover:text-foreground">
+              <X className="size-3.5" />
+            </button>
+          </div>
+          <div className="max-h-48 space-y-2.5 overflow-y-auto">
+            {queue.items.filter((it) => it.status !== 'done').map((it) => (
+              <div key={it.localId} className="flex items-center gap-2.5">
+                <img src={it.previewUrl} alt="" className="size-9 shrink-0 rounded-md object-cover ring-1 ring-border/50" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-foreground/85">{it.file.name}</span>
+                    <span className="shrink-0 text-muted-foreground">{it.status === 'error' ? t('skin.uploadFailed') : `${it.progress}%`}</span>
+                  </div>
+                  {it.status === 'error' ? (
+                    <button type="button" onClick={() => queue.retry(it.localId)} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                      <RotateCw className="size-3" />
+                      {t('skin.retry')}
+                    </button>
+                  ) : (
+                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
+                      <div className="h-full rounded-full bg-primary transition-all duration-150" style={{ width: `${it.progress}%` }} />
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

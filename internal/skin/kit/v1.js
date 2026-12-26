@@ -1,0 +1,433 @@
+(function () {
+  'use strict';
+
+  var BOOT = (typeof window !== 'undefined' && window.__PF_BOOT__) || {};
+  var ACCESS_KEY = 'token';
+  var REFRESH_KEY = 'refresh_token';
+  var THEME_KEY = 'theme';
+  var LANG_KEY = 'language';
+  var COPY_FORMAT_KEY = 'pf_copy_format';
+  var API_BASE = '/api/v1';
+
+  function lsGet(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function lsSet(key, val) {
+    try {
+      if (val == null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, val);
+    } catch (e) { /* ignore storage quota / disabled storage */ }
+  }
+
+  function getToken() { return lsGet(ACCESS_KEY); }
+
+  var refreshPromise = null;
+
+  function refreshTokens() {
+    if (refreshPromise) return refreshPromise;
+    var refreshToken = lsGet(REFRESH_KEY);
+    var init = {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+    };
+    refreshPromise = fetch(API_BASE + '/auth/refresh', init).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok || body.status === false || !body.data || !body.data.access_token) {
+          lsSet(ACCESS_KEY, null);
+          throw new Error((body && body.message) || 'session refresh failed');
+        }
+        lsSet(ACCESS_KEY, body.data.access_token);
+        if (body.data.refresh_token) lsSet(REFRESH_KEY, body.data.refresh_token);
+        return body.data.access_token;
+      });
+    }).finally(function () {
+      refreshPromise = null;
+    });
+    return refreshPromise;
+  }
+
+  function isNoRefreshPath(path) {
+    return /^(\/auth\/login|\/auth\/register|\/auth\/refresh)/.test(path);
+  }
+
+  function buildURL(path, params) {
+    var url = path;
+    if (path.indexOf('http://') !== 0 && path.indexOf('https://') !== 0 && path.indexOf('/api/') !== 0) {
+      url = API_BASE + (path.charAt(0) === '/' ? path : '/' + path);
+    }
+    if (params) {
+      var qs = new URLSearchParams();
+      Object.keys(params).forEach(function (k) {
+        var v = params[k];
+        if (v !== undefined && v !== null && v !== '') qs.append(k, String(v));
+      });
+      var s = qs.toString();
+      if (s) url += (url.indexOf('?') >= 0 ? '&' : '?') + s;
+    }
+    return url;
+  }
+
+  function apiError(message, status, body) {
+    var err = new Error(message || ('HTTP ' + status));
+    err.status = status;
+    err.body = body;
+    return err;
+  }
+
+  function api(path, opts) {
+    opts = opts || {};
+    var method = (opts.method || 'GET').toUpperCase();
+    var headers = Object.assign({}, opts.headers || {});
+    var token = getToken();
+    if (token && !headers.Authorization) headers.Authorization = 'Bearer ' + token;
+
+    var body = opts.body;
+    if (body !== undefined && body !== null && typeof FormData !== 'undefined' && !(body instanceof FormData) && typeof body !== 'string') {
+      headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+      body = JSON.stringify(body);
+    }
+
+    var url = buildURL(path, opts.params);
+    return fetch(url, {
+      method: method,
+      headers: headers,
+      body: body,
+      credentials: 'same-origin',
+    }).then(function (res) {
+      if (res.status === 401 && !opts._retry && !isNoRefreshPath(path)) {
+        return refreshTokens().then(function () {
+          var retryOpts = Object.assign({}, opts, { _retry: true });
+          return api(path, retryOpts);
+        }).catch(function () {
+          return res.text().then(function (t) {
+            var b = {};
+            try { b = JSON.parse(t); } catch (e) { /* keep empty */ }
+            throw apiError(b.message || 'unauthorized', 401, b);
+          });
+        });
+      }
+      return res.text().then(function (t) {
+        var parsed = {};
+        if (t) {
+          try { parsed = JSON.parse(t); } catch (e) { parsed = t; }
+        }
+        if (!res.ok || (parsed && typeof parsed === 'object' && parsed.status === false)) {
+          var msg = (parsed && parsed.message) || ('HTTP ' + res.status);
+          throw apiError(msg, res.status, parsed);
+        }
+        if (parsed && typeof parsed === 'object' && 'data' in parsed && 'status' in parsed) {
+          return parsed.data;
+        }
+        return parsed;
+      });
+    });
+  }
+
+  var sessionCache = null;
+  var sessionCacheAt = 0;
+
+  function session() {
+    if (sessionCache && Date.now() - sessionCacheAt < 3000) return Promise.resolve(sessionCache);
+    return api('/users/me').then(function (u) {
+      sessionCache = u || null;
+      sessionCacheAt = Date.now();
+      return sessionCache;
+    }).catch(function () {
+      sessionCache = null;
+      sessionCacheAt = Date.now();
+      return null;
+    });
+  }
+
+  function uploadSingle(item, opts, attempt, retriedAuth) {
+    item.status = 'uploading';
+    return session().then(function (u) {
+      var endpoint = opts.endpoint || (u ? '/images' : '/upload');
+      var url = buildURL(endpoint);
+      return new Promise(function (resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', url, true);
+        xhr.withCredentials = true;
+        xhr.timeout = 5 * 60 * 1000;
+        var token = getToken();
+        if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+        xhr.upload.onprogress = function (e) {
+          if (e.lengthComputable && e.total > 0) {
+            item.progress = Math.round((e.loaded * 100) / e.total);
+            if (opts.onProgress) opts.onProgress(item, item.progress);
+          }
+        };
+        xhr.onload = function () {
+          var body = {};
+          try { body = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
+          if (xhr.status >= 200 && xhr.status < 300 && body.status !== false) {
+            resolve(body.data);
+          } else {
+            reject(apiError(body.message || ('HTTP ' + xhr.status), xhr.status, body));
+          }
+        };
+        xhr.onerror = function () { reject(apiError('network error', 0)); };
+        xhr.ontimeout = function () { reject(apiError('upload timed out', 0)); };
+
+        var fd = new FormData();
+        fd.append('file', item.file);
+        if (opts.albumId != null && opts.albumId !== '') fd.append('album_id', String(opts.albumId));
+        if (opts.strategyId != null && opts.strategyId !== '') fd.append('strategy_id', String(opts.strategyId));
+        if (opts.permission != null && opts.permission !== '') fd.append('permission', String(opts.permission));
+        if (opts.expiresIn) fd.append('expires_in', String(opts.expiresIn));
+        xhr.send(fd);
+      });
+    }).then(function (result) {
+      item.status = 'done';
+      item.progress = 100;
+      item.result = result;
+      if (opts.onFileDone) opts.onFileDone(result, item);
+      return result;
+    }).catch(function (err) {
+      var maxAttempts = (opts.retries == null ? 1 : opts.retries) + 1;
+      var nextAttempt = attempt + 1;
+      if (err.status === 401 && !retriedAuth) {
+        return refreshTokens().then(function () {
+          return uploadSingle(item, opts, attempt, true);
+        }).catch(function () {
+          throw err;
+        });
+      }
+      var canRetry = nextAttempt < maxAttempts && (err.status === 0 || err.status === 429 || err.status >= 500);
+      if (canRetry) {
+        return new Promise(function (r) { setTimeout(r, 500 * nextAttempt); }).then(function () {
+          return uploadSingle(item, opts, nextAttempt, retriedAuth);
+        });
+      }
+      item.status = 'error';
+      item.error = err;
+      if (opts.onFileError) opts.onFileError(err, item);
+      throw err;
+    });
+  }
+
+  function normalizeFiles(files) {
+    if (!files) return [];
+    if (typeof File !== 'undefined' && files instanceof File) return [files];
+    return Array.prototype.slice.call(files);
+  }
+
+  function upload(files, opts) {
+    opts = opts || {};
+    var concurrency = Math.max(1, Math.min(10, opts.concurrency || 3));
+    var items = [];
+    var results = [];
+    var active = 0;
+    var cursor = 0;
+    var waiters = [];
+
+    var handle = {
+      items: items,
+      results: results,
+      add: function (more) {
+        pumpAdd(normalizeFiles(more));
+        return handle;
+      },
+      get done() {
+        if (active === 0 && cursor >= items.length) return Promise.resolve(results.slice());
+        return new Promise(function (resolve) { waiters.push(resolve); });
+      },
+      then: function (onFulfilled, onRejected) {
+        return handle.done.then(onFulfilled, onRejected);
+      },
+    };
+
+    function pumpAdd(list) {
+      list.forEach(function (f) {
+        items.push({
+          id: items.length + 1,
+          file: f,
+          name: (f && f.name) || 'file',
+          size: (f && f.size) || 0,
+          progress: 0,
+          status: 'pending',
+          result: null,
+          error: null,
+        });
+      });
+      pump();
+    }
+
+    function pump() {
+      while (active < concurrency && cursor < items.length) {
+        var item = items[cursor++];
+        active++;
+        uploadSingle(item, opts, 0).then(function (res) {
+          results.push(res);
+        }).catch(function () { /* recorded on item and via onFileError */ }).finally(function () {
+          active--;
+          pump();
+          if (active === 0 && cursor >= items.length) {
+            var ws = waiters.splice(0);
+            ws.forEach(function (w) { w(results.slice()); });
+          }
+        });
+      }
+      if (active === 0 && cursor >= items.length) {
+        var ws = waiters.splice(0);
+        ws.forEach(function (w) { w(results.slice()); });
+      }
+    }
+
+    pumpAdd(normalizeFiles(files));
+    return handle;
+  }
+
+  function link(image, format) {
+    var links = image && typeof image === 'object' && image.links ? image.links : null;
+    var url = links ? links.url : (typeof image === 'string' ? image : (image && image.url) || '');
+    var name = (image && image.origin_name) || (image && image.name) || '';
+    var fmt = format || lsGet(COPY_FORMAT_KEY) || 'url';
+    switch (fmt) {
+      case 'markdown': return (links && links.markdown) || '![' + name + '](' + url + ')';
+      case 'html': return (links && links.html) || '<img src="' + url + '" alt="" />';
+      case 'bbcode': return (links && links.bbcode) || '[img]' + url + '[/img]';
+      case 'url': return url;
+      default:
+        if (fmt.indexOf('{url}') >= 0) {
+          return fmt.replace(/\{url\}/g, url).replace(/\{name\}/g, name);
+        }
+        return url;
+    }
+  }
+
+  function copyToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { fallbackCopy(text); });
+    }
+    fallbackCopy(text);
+    return Promise.resolve();
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* ignore */ }
+    document.body.removeChild(ta);
+  }
+
+  function copy(image, format) {
+    if (format && format.indexOf('{') < 0) lsSet(COPY_FORMAT_KEY, format);
+    return copyToClipboard(link(image, format));
+  }
+
+  var themeListeners = [];
+  var mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function preferredTheme() {
+    return lsGet(THEME_KEY) || BOOT.mode || 'system';
+  }
+
+  function resolvedTheme() {
+    var pref = preferredTheme();
+    if (pref === 'dark') return 'dark';
+    if (pref === 'light') return 'light';
+    return mediaQuery && mediaQuery.matches ? 'dark' : 'light';
+  }
+
+  function applyTheme() {
+    var resolved = resolvedTheme();
+    if (document.documentElement) document.documentElement.classList.toggle('dark', resolved === 'dark');
+    themeListeners.forEach(function (cb) { cb(resolved, preferredTheme()); });
+  }
+
+  if (mediaQuery && mediaQuery.addEventListener) {
+    mediaQuery.addEventListener('change', function () {
+      if (preferredTheme() === 'system') applyTheme();
+    });
+  }
+  window.addEventListener('storage', function (e) {
+    if (e.key === THEME_KEY) applyTheme();
+    if (e.key === LANG_KEY) localeListeners.forEach(function (cb) { cb(locale()); });
+  });
+
+  var localeListeners = [];
+
+  function locale() {
+    return lsGet(LANG_KEY) || navigator.language || 'en-US';
+  }
+
+  function lookupMessage(dict, key, lng) {
+    if (!dict) return undefined;
+    var candidates = [lng];
+    if (lng.indexOf('-') > 0) candidates.push(lng.split('-')[0]);
+    candidates.push('en-US', 'zh-CN');
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      var target = c;
+      if (dict[target] == null) {
+        var keys = Object.keys(dict);
+        for (var j = 0; j < keys.length; j++) {
+          if (keys[j].toLowerCase() === c.toLowerCase()) target = keys[j];
+        }
+      }
+      if (dict[target] && Object.prototype.hasOwnProperty.call(dict[target], key)) {
+        return dict[target][key];
+      }
+    }
+    return undefined;
+  }
+
+  function messages(dict) {
+    return function t(key, fallback) {
+      var v = lookupMessage(dict, key, locale());
+      return v !== undefined ? v : (fallback !== undefined ? fallback : key);
+    };
+  }
+
+  var kit = {
+    version: 1,
+    boot: BOOT,
+    api: api,
+    session: session,
+    upload: upload,
+    link: link,
+    copy: copy,
+    copyText: copyToClipboard,
+    theme: function () { return resolvedTheme(); },
+    themePreference: preferredTheme,
+    setTheme: function (mode) {
+      lsSet(THEME_KEY, mode || 'system');
+      applyTheme();
+    },
+    onThemeChange: function (cb) {
+      themeListeners.push(cb);
+      return function () {
+        themeListeners = themeListeners.filter(function (fn) { return fn !== cb; });
+      };
+    },
+    locale: locale,
+    setLocale: function (lng) {
+      lsSet(LANG_KEY, lng);
+      localeListeners.forEach(function (cb) { cb(lng); });
+    },
+    onLocaleChange: function (cb) {
+      localeListeners.push(cb);
+      return function () {
+        localeListeners = localeListeners.filter(function (fn) { return fn !== cb; });
+      };
+    },
+    messages: messages,
+    logout: function () {
+      return api('/auth/logout', { method: 'POST' }).catch(function () { /* best effort */ }).finally(function () {
+        lsSet(ACCESS_KEY, null);
+        lsSet(REFRESH_KEY, null);
+        window.location.assign('/');
+      });
+    },
+  };
+
+  applyTheme();
+  window.PicFastKit = kit;
+})();

@@ -3,6 +3,8 @@ server:
   metrics_enabled: true       # false disables the standalone /metrics listener
   metrics_addr: "127.0.0.1:9190" # Docker Compose overrides this to ":9190" for internal Prometheus scraping
   base_url: "http://localhost:8080"
+  # web_dir: ""                # frontend dist directory (auto-detects web-dist or web/dist)
+  # skins_dir: "data/skins"    # installed third-party skins directory (PICFAST_SERVER_SKINS_DIR)
 
 database:
   url: "postgres://picfast:picfast@localhost:5432/picfast?sslmode=disable"

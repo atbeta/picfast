@@ -1683,6 +1683,100 @@ paths:
         "200":
           description: OK
 
+  /public/images/{key}:
+    get:
+      tags: [images]
+      summary: Get public image detail (or owner-authorized private image detail)
+      parameters:
+        - $ref: "#/components/parameters/ImageKeyParam"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ImageResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/skins:
+    get:
+      tags: [admin]
+      summary: List installed skins and active skin
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: OK
+
+  /admin/skins/active:
+    put:
+      tags: [admin]
+      summary: Set active site skin
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [skin]
+              properties:
+                skin:
+                  type: string
+      responses:
+        "200":
+          description: OK
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/skins/install:
+    post:
+      tags: [admin]
+      summary: Install a third-party skin from a zip archive
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Invalid skin archive or manifest
+
+  /admin/skins/{id}:
+    delete:
+      tags: [admin]
+      summary: Uninstall an installed third-party skin
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/audit-logs:
     get:
       tags: [admin]

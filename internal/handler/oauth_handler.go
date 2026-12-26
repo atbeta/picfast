@@ -39,7 +39,7 @@ const (
 	oauthRefreshCookie   = "picfast_refresh"
 	oauthStateTTL        = 15 * time.Minute
 	oauthLinkTOTPAuthTTL = 5 * time.Minute
-	oauthRedirectBase    = "/console"
+	oauthRedirectBase    = "/gallery"
 )
 
 var errAccountDisabled = errors.New("user account is not active")
@@ -540,9 +540,9 @@ func (h *OAuthHandler) Identities(w http.ResponseWriter, r *http.Request) {
 	list := make([]map[string]any, 0, len(identities))
 	for _, id := range identities {
 		list = append(list, map[string]any{
-			"provider":         id.Provider,
-			"email":            id.Email,
-			"linked_at":        id.LinkedAt,
+			"provider":  id.Provider,
+			"email":     id.Email,
+			"linked_at": id.LinkedAt,
 		})
 	}
 	Success(w, list)
@@ -797,7 +797,7 @@ func (h *OAuthHandler) loginErrorURL(r *http.Request, reason string) string {
 }
 
 func (h *OAuthHandler) settingsURL(r *http.Request) string {
-	return h.webBaseURLOrRequest(r) + "/console/settings"
+	return h.webBaseURLOrRequest(r) + "/settings/account"
 }
 
 func (h *OAuthHandler) settingsErrorURL(r *http.Request, reason string) string {

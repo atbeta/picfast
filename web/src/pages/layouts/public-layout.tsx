@@ -44,12 +44,12 @@ export function PublicLayout() {
             <ThemeSwitcher />
             <div className="h-4 w-px bg-border/50 hidden sm:block" />
             {isAuthenticated ? (
-              <Link
-                to="/console"
+              <a
+                href="/gallery"
                 className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
-                {t('nav.console')}
-              </Link>
+                {t('nav.gallery', { defaultValue: '图库' })}
+              </a>
             ) : (
               <div className="flex items-center gap-3">
                 {(config?.show_login_link ?? true) && (

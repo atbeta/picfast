@@ -46,7 +46,7 @@ export function RegisterPage() {
         return
       }
       toast.success(t('auth.registerSuccess'), { description: t('auth.registerSuccessDesc') })
-      navigate('/console', { replace: true })
+      window.location.assign('/gallery')
     } catch (err: unknown) {
       const msg = extractErrorMessage(err, t('auth.registerFailed'))
       setServerError(msg)

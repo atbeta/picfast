@@ -30,7 +30,7 @@ export function SetupPage() {
       const tokens = await createSetupAdmin(data.email, data.password, data.name)
       saveTokens(tokens)
       toast.success(t('setup.success'))
-      window.location.assign('/console/admin')
+      window.location.assign('/admin')
     } catch (err: unknown) {
       setServerError(extractErrorMessage(err, t('setup.failed')))
     }

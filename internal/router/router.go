@@ -24,9 +24,9 @@ import (
 	"github.com/atbeta/picfast/internal/handler/middleware"
 	"github.com/atbeta/picfast/internal/jobs"
 	"github.com/atbeta/picfast/internal/service"
-	"github.com/atbeta/picfast/internal/service/storage"
 	mailservice "github.com/atbeta/picfast/internal/service/mail"
 	"github.com/atbeta/picfast/internal/service/moderation"
+	"github.com/atbeta/picfast/internal/service/storage"
 	"github.com/atbeta/picfast/internal/service/webhook"
 	"github.com/atbeta/picfast/internal/sitesettings"
 	"github.com/atbeta/picfast/internal/sqlc"
@@ -251,6 +251,15 @@ func New(
 	adminObservabilityHandler := handler.NewAdminObservabilityHandler(queries, pool, cfg, mailSender != nil && mailSender.Ready())
 	adminMaintenanceHandler := handler.NewAdminMaintenanceHandler(queries, pool, cfg, adminObservabilityHandler, deleteSvc)
 
+	var webDir string
+	var spaFallback http.Handler
+	if spaHandler != nil {
+		webDir = spaHandler.WebDir()
+		spaFallback = spaHandler
+	}
+	skinRuntime := handler.NewSkinRuntime(cfg, queries, webDir, spaFallback)
+	skinAdminHandler := handler.NewSkinAdminHandler(skinRuntime, adminSettingHandler)
+
 	// Content Moderation — resolved per request so admin setting changes take
 	// effect without a restart. The initial For call preserves the startup
 	// warning for a misconfigured mode.
@@ -303,34 +312,34 @@ func New(
 			}
 			providerList := cfg.OAuthProviderList()
 			handler.Success(w, map[string]interface{}{
-				"app_name":                    app.Name,
-				"site_description":            app.SiteDescription,
-				"favicon_url":                 app.FaviconURL,
-				"allow_guest_upload":          app.AllowGuestUpload,
-				"guest_capacity_bytes":        app.GuestCapacityBytes,
-				"allow_registration":          app.AllowRegistration,
-				"allow_oauth_registration":    app.AllowOauthRegistration,
-				"allow_user_image_processing": app.AllowUserImageProcessing,
-				"skip_image_processing":       app.SkipImageProcessing,
-				"require_email_verification":  app.RequireEmailVerification && mailSender != nil && mailSender.Ready(),
-				"base_url":                    server.BaseURL,
-				"default_image_ttl":           app.DefaultImageTTL.String(),
-				"guest_image_ttl":             app.GuestImageTTL.String(),
-				"footer_text_1":               app.FooterText1,
-				"footer_link_1":               app.FooterLink1,
-				"footer_text_2":               app.FooterText2,
-				"footer_link_2":               app.FooterLink2,
-				"show_powered_by":             app.ShowPoweredBy,
-				"guest_upload_notice_title":   app.GuestUploadNoticeTitle,
+				"app_name":                     app.Name,
+				"site_description":             app.SiteDescription,
+				"favicon_url":                  app.FaviconURL,
+				"allow_guest_upload":           app.AllowGuestUpload,
+				"guest_capacity_bytes":         app.GuestCapacityBytes,
+				"allow_registration":           app.AllowRegistration,
+				"allow_oauth_registration":     app.AllowOauthRegistration,
+				"allow_user_image_processing":  app.AllowUserImageProcessing,
+				"skip_image_processing":        app.SkipImageProcessing,
+				"require_email_verification":   app.RequireEmailVerification && mailSender != nil && mailSender.Ready(),
+				"base_url":                     server.BaseURL,
+				"default_image_ttl":            app.DefaultImageTTL.String(),
+				"guest_image_ttl":              app.GuestImageTTL.String(),
+				"footer_text_1":                app.FooterText1,
+				"footer_link_1":                app.FooterLink1,
+				"footer_text_2":                app.FooterText2,
+				"footer_link_2":                app.FooterLink2,
+				"show_powered_by":              app.ShowPoweredBy,
+				"guest_upload_notice_title":    app.GuestUploadNoticeTitle,
 				"guest_upload_notice_subtitle": app.GuestUploadNoticeSubtitle,
-				"show_login_link":             app.ShowLoginLink,
-				"analytics_provider":          app.AnalyticsProvider,
-				"analytics_config":            normalizeJSON(app.AnalyticsConfig),
-				"theme_config":                normalizeJSON(app.ThemeConfig),
-					"github_url":                  version.DefaultGitHubURL(),
-				"setup_required":              setupRequired,
-				"oauth_providers":             providerList,
-				"image_capabilities":          service.Capabilities(),
+				"show_login_link":              app.ShowLoginLink,
+				"analytics_provider":           app.AnalyticsProvider,
+				"analytics_config":             normalizeJSON(app.AnalyticsConfig),
+				"theme_config":                 normalizeJSON(app.ThemeConfig),
+				"github_url":                   version.DefaultGitHubURL(),
+				"setup_required":               setupRequired,
+				"oauth_providers":              providerList,
+				"image_capabilities":           service.Capabilities(),
 			})
 		})
 		r.Get("/version", func(w http.ResponseWriter, r *http.Request) {
@@ -460,6 +469,8 @@ func New(
 		// RequireScope only filters read-only API tokens.
 		r.With(middleware.OptionalDualAuth(middleware.NewJWTAuthenticator(jwtSvc), queries), middleware.RequireScope("write")).
 			Post("/upload", imageHandler.Upload)
+		r.With(middleware.OptionalDualAuth(middleware.NewJWTAuthenticator(jwtSvc), queries)).
+			Get("/public/images/{key}", imageHandler.Get)
 
 			// ShareX endpoints
 		sharexHandler := handler.NewShareXHandler(uploadSvc, cfg.Server.BaseURL, cfg.App.MaxUploadBytes, queries, cfg.App.AuditUploadLogs)
@@ -540,6 +551,10 @@ func New(
 
 			r.Get("/settings", adminSettingHandler.Get)
 			r.Put("/settings", adminSettingHandler.Update)
+			r.Get("/skins", skinAdminHandler.List)
+			r.Put("/skins/active", skinAdminHandler.Activate)
+			r.Post("/skins/install", skinAdminHandler.Install)
+			r.Delete("/skins/{id}", skinAdminHandler.Delete)
 			r.Get("/audit-logs", adminAuditHandler.List)
 			r.Get("/observability/summary", adminObservabilityHandler.Summary)
 			r.Get("/maintenance/summary", adminMaintenanceHandler.Summary)
@@ -575,8 +590,26 @@ func New(
 		})
 	})
 
-	// SPA frontend — must be last so API routes take priority
+	// Skin runtime assets and kit (always served directly, never via SPA fallback)
+	r.Get("/_skin-kit/v1.js", skinRuntime.ServeKit)
+	r.Head("/_skin-kit/v1.js", skinRuntime.ServeKit)
+	r.Get("/skins/*", skinRuntime.ServeAsset)
+	r.Head("/skins/*", skinRuntime.ServeAsset)
+
+	// SPA frontend and skin page dispatch — must be last so API routes take priority
 	if spaHandler != nil {
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.OptionalAuth(middleware.NewJWTAuthenticator(jwtSvc)))
+			for _, pattern := range []string{"/", "/gallery", "/upload", "/albums", "/tags", "/images/{key}"} {
+				r.Get(pattern, skinRuntime.ServePage)
+				r.Head(pattern, skinRuntime.ServePage)
+			}
+		})
+		r.Get("/console", skinRuntime.ServeLegacyConsoleRedirect)
+		r.Head("/console", skinRuntime.ServeLegacyConsoleRedirect)
+		r.Get("/console/*", skinRuntime.ServeLegacyConsoleRedirect)
+		r.Head("/console/*", skinRuntime.ServeLegacyConsoleRedirect)
+
 		r.NotFound(spaHandler.Serve)
 	}
 

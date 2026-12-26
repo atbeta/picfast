@@ -34,6 +34,7 @@ type ServerConfig struct {
 	MetricsPort             int           `mapstructure:"metrics_port"` // legacy fallback for metrics_addr
 	BaseURL                 string        `mapstructure:"base_url"`
 	WebDir                  string        `mapstructure:"web_dir"`
+	SkinsDir                string        `mapstructure:"skins_dir"`
 	EnablePprof             bool          `mapstructure:"pprof_enabled"`
 	ReadTimeout             time.Duration `mapstructure:"read_timeout"`
 	ExpiredCleanupBatchSize int           `mapstructure:"expired_cleanup_batch_size"`
@@ -94,40 +95,40 @@ type OAuthProviderConfig struct {
 }
 
 type AppConfig struct {
-	Name                     string          `mapstructure:"name"`
-	WebBaseURL               string          `mapstructure:"web_base_url"`
-	SiteDescription          string          `mapstructure:"site_description"`
-	FaviconURL               string          `mapstructure:"favicon_url"`
-	AllowGuestUpload         bool            `mapstructure:"allow_guest_upload"`
-	GuestCapacityBytes       int64           `mapstructure:"guest_capacity_bytes"`
-	AllowRegistration        bool            `mapstructure:"allow_registration"`
-	AllowUserImageProcessing bool            `mapstructure:"allow_user_image_processing"`
-	SkipImageProcessing      bool            `mapstructure:"skip_image_processing"`
-	RequireEmailVerification bool            `mapstructure:"require_email_verification"`
-	AuditUploadLogs          bool            `mapstructure:"audit_upload_logs"`
-	AuditLogRetentionDays    int             `mapstructure:"audit_log_retention_days"` // 0 = 永不删除
-	MaxUploadBytes           int64           `mapstructure:"max_upload_bytes"`
-	UserInitialCapacity      int64           `mapstructure:"user_initial_capacity"`
-	DefaultImageTTL          time.Duration   `mapstructure:"default_image_ttl"`
-	GuestImageTTL            time.Duration   `mapstructure:"guest_image_ttl"`
-	ImageKeyMinLength        int             `mapstructure:"image_key_min_length"` // lower bound for generated image keys; clamped to [4, 10]
-	AdminEmail               string          `mapstructure:"admin_email"`
-	AdminPassword            string          `mapstructure:"admin_password"`
-	ModerationMode           string          `mapstructure:"moderation_mode"`
-	FooterText1              string          `mapstructure:"footer_text_1"`
-	FooterLink1              string          `mapstructure:"footer_link_1"`
-	FooterText2              string          `mapstructure:"footer_text_2"`
-	FooterLink2              string          `mapstructure:"footer_link_2"`
-	ShowPoweredBy            bool            `mapstructure:"show_powered_by"`
-	GuestUploadNoticeTitle   string          `mapstructure:"guest_upload_notice_title"`
-	GuestUploadNoticeSubtitle string         `mapstructure:"guest_upload_notice_subtitle"`
-	ShowLoginLink            bool            `mapstructure:"show_login_link"`
-	EnableDummyOCR           bool            `mapstructure:"enable_dummy_ocr"`
-	AllowOauthRegistration   bool            `mapstructure:"allow_oauth_registration"`
-	AnalyticsProvider        string          `mapstructure:"analytics_provider"`
-	AnalyticsConfig          json.RawMessage `mapstructure:"analytics_config"`
-	ThemeConfig              json.RawMessage `mapstructure:"theme_config"`
-	InstanceID               string          `mapstructure:"instance_id"`
+	Name                      string          `mapstructure:"name"`
+	WebBaseURL                string          `mapstructure:"web_base_url"`
+	SiteDescription           string          `mapstructure:"site_description"`
+	FaviconURL                string          `mapstructure:"favicon_url"`
+	AllowGuestUpload          bool            `mapstructure:"allow_guest_upload"`
+	GuestCapacityBytes        int64           `mapstructure:"guest_capacity_bytes"`
+	AllowRegistration         bool            `mapstructure:"allow_registration"`
+	AllowUserImageProcessing  bool            `mapstructure:"allow_user_image_processing"`
+	SkipImageProcessing       bool            `mapstructure:"skip_image_processing"`
+	RequireEmailVerification  bool            `mapstructure:"require_email_verification"`
+	AuditUploadLogs           bool            `mapstructure:"audit_upload_logs"`
+	AuditLogRetentionDays     int             `mapstructure:"audit_log_retention_days"` // 0 = 永不删除
+	MaxUploadBytes            int64           `mapstructure:"max_upload_bytes"`
+	UserInitialCapacity       int64           `mapstructure:"user_initial_capacity"`
+	DefaultImageTTL           time.Duration   `mapstructure:"default_image_ttl"`
+	GuestImageTTL             time.Duration   `mapstructure:"guest_image_ttl"`
+	ImageKeyMinLength         int             `mapstructure:"image_key_min_length"` // lower bound for generated image keys; clamped to [4, 10]
+	AdminEmail                string          `mapstructure:"admin_email"`
+	AdminPassword             string          `mapstructure:"admin_password"`
+	ModerationMode            string          `mapstructure:"moderation_mode"`
+	FooterText1               string          `mapstructure:"footer_text_1"`
+	FooterLink1               string          `mapstructure:"footer_link_1"`
+	FooterText2               string          `mapstructure:"footer_text_2"`
+	FooterLink2               string          `mapstructure:"footer_link_2"`
+	ShowPoweredBy             bool            `mapstructure:"show_powered_by"`
+	GuestUploadNoticeTitle    string          `mapstructure:"guest_upload_notice_title"`
+	GuestUploadNoticeSubtitle string          `mapstructure:"guest_upload_notice_subtitle"`
+	ShowLoginLink             bool            `mapstructure:"show_login_link"`
+	EnableDummyOCR            bool            `mapstructure:"enable_dummy_ocr"`
+	AllowOauthRegistration    bool            `mapstructure:"allow_oauth_registration"`
+	AnalyticsProvider         string          `mapstructure:"analytics_provider"`
+	AnalyticsConfig           json.RawMessage `mapstructure:"analytics_config"`
+	ThemeConfig               json.RawMessage `mapstructure:"theme_config"`
+	InstanceID                string          `mapstructure:"instance_id"`
 }
 
 type WebhookConfig struct {
@@ -140,7 +141,7 @@ type WebhookConfig struct {
 }
 
 type JobsConfig struct {
-	Embedded bool   `mapstructure:"embedded"`
+	Embedded bool `mapstructure:"embedded"`
 	// Token guards POST /internal/jobs/run; empty disables the endpoint.
 	Token string `mapstructure:"token"`
 }
@@ -451,6 +452,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.metrics_port", 9090)
 	v.SetDefault("server.base_url", "http://localhost:8080")
 	v.SetDefault("server.web_dir", "")
+	v.SetDefault("server.skins_dir", "data/skins")
 	v.SetDefault("server.pprof_enabled", false)
 	v.SetDefault("server.read_timeout", 60*time.Second)
 	v.SetDefault("server.expired_cleanup_batch_size", 100)

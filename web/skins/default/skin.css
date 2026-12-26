@@ -1,0 +1,36 @@
+.pf-skin-root {
+  --pf-ambient: transparent;
+  min-height: 100dvh;
+  background-color: var(--background);
+  color: var(--foreground);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, var(--pf-ambient), transparent 70%);
+  background-attachment: fixed;
+  transition: background-color 0.35s ease;
+}
+
+.pf-skin-mat {
+  background: var(--card);
+  border: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.025),
+    0 10px 28px -20px rgba(0, 0, 0, 0.14);
+}
+
+.dark .pf-skin-mat {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 12px 30px -20px rgba(0, 0, 0, 0.5);
+}
+
+.pf-skin-frame {
+  background: color-mix(in oklab, var(--muted) 38%, var(--card));
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 45%, transparent);
+}
+
+.pf-skin-blur-progress {
+  transition: filter 0.22s ease-out;
+  will-change: filter;
+}

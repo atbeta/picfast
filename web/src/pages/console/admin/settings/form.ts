@@ -177,8 +177,9 @@ function parseCommaList(s: string): string[] {
   return s.split(',').map((item) => item.trim()).filter((item) => item.length > 0)
 }
 
-export function themePayload(form: SettingsForm): ThemeConfig {
+export function themePayload(form: SettingsForm, base?: ThemeConfig | null): ThemeConfig {
   return {
+    ...(base ?? {}),
     custom_css: form.theme_custom_css,
   }
 }

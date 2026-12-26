@@ -19,6 +19,10 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        defaultSkin: path.resolve(__dirname, 'skins/default/index.html'),
+      },
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) {
@@ -57,6 +61,7 @@ export default defineConfig({
       '/api': backendUrl,
       '/i': backendUrl,
       '/t': backendUrl,
+      '/_skin-kit': backendUrl,
     },
   },
 })

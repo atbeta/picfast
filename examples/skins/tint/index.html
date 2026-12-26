@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>染色 Stained · PicFast</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="stained-backdrop" id="backdrop"></div>
+    <header class="topbar">
+      <a href="/" class="brand" id="brand">PicFast</a>
+      <nav class="nav">
+        <a href="/" data-i18n="navHome">染色首页</a>
+        <a href="/gallery" data-i18n="navGallery">玻璃展廊</a>
+        <a href="/albums" data-i18n="navAlbums">相册</a>
+        <a href="/settings/account" data-i18n="navSettings" id="settingsLink" hidden>设置</a>
+        <a href="/login" data-i18n="navLogin" id="loginLink">登录</a>
+      </nav>
+      <button class="pill-btn" id="langBtn" type="button">EN</button>
+    </header>
+
+    <main id="app" class="container">
+      <div class="loading">Loading…</div>
+    </main>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>
