@@ -147,7 +147,7 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
 以下封装都是 `pf.api` 的薄封装，错误格式一致（`.status`、`.body`）。管理员鉴权接口不在其内。
 
 - 图片 `pf.images`：
-  - `list({ page, page_size, album_id, keyword, extension, tag_ids, date_from, date_to })` -> `{ items, total, page, size, total_pages }`；`tag_ids` 可传数字数组（自动拼成逗号分隔）或字符串。列表项含顶层 `url`、`thumbnail_url` 与 `links`。
+  - `list({ page, page_size, album_id, keyword, extension, permission, tag_ids, date_from, date_to })` -> `{ items, total, page, size, total_pages }`；`permission` 传 `1`（仅公开）或 `0`（仅私有）筛选可见性；`tag_ids` 可传数字数组（自动拼成逗号分隔）或字符串。列表项含顶层 `url`、`thumbnail_url` 与 `links`。
   - `get(key)` -> `GET /images/{key}`：返回 `ImageResponse`（链接在 `img.links.url`、`img.links.thumbnail_url`，**没有顶层 `url` 字段**）；他人私有图返回 404。
   - `publicGet(key)` -> `GET /public/images/{key}`：未登录也可读取公开图。详情页兼容写法：`pf.images.get(key).catch(() => pf.images.publicGet(key))`。
   - `update(key, { permission, album_id })` -> `PATCH /images/{key}`（`permission` 1 公开 / 0 私有；省略 `album_id` 保持不变，传 `album_id: null` 移出相册，传正整数 `album_id` 移入本人拥有的相册——非本人相册会返回 400）。
@@ -198,6 +198,8 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
 
 因此：皮肤不自动更新、不从远程 URL 静默拉代码；每次安装/升级 zip 都必须站长手动确认；安装页明确展示上述警告。
 
+设计定位建议另见 [docs/skin-design-guide.md](skin-design-guide.md)。
+
 ## 8. AI 友好创作工具链与自验闭环
 
 考虑到大多数新皮肤会由创作者借助 AI 编码助手完成，仓库与二进制内置了完整的「生成契约 → 本地体检 → 打包 → 安装/预览」工具链：
@@ -234,7 +236,7 @@ node scripts/skin-tool.mjs pack ./my-skin -o my-skin.zip
 
 ### 8.3 浏览器端到端冒烟脚本（Playwright）
 
-仓库提供 `scripts/e2e-skins.mjs`（零侵入依赖，不写入 `web/package.json`），针对真实运行中的 PicFast 服务做浏览器级广泛验证：UI 初始化/登录、官方包一键安装、第三方 zip 上传/卡片启用/恢复默认、6 套皮肤 × 6 路由分发与 `tint` 回落、`/admin`、`/settings`、`/login` 永不皮肤化、缩略图与原图真实加载（`naturalWidth`）、JS 异常与静态资源 404 零检出、kit 资源封装、上传取消队列、`?preview_skin=` 跨页保持与退出、`/login?next=` 回跳与外域拒绝、游客真实上传与复制链接 UI，并自动保存各皮肤截图。
+仓库提供 `scripts/e2e-skins.mjs`（零侵入依赖，不写入 `web/package.json`），针对真实运行中的 PicFast 服务做浏览器级广泛验证：UI 初始化/登录、官方包一键安装、第三方 zip 上传/卡片启用/恢复默认、6 套皮肤 × 6 路由分发与迷你部分路由皮肤的回落兜底、`/admin`、`/settings`、`/login` 永不皮肤化、缩略图与原图真实加载（`naturalWidth`）、JS 异常与静态资源 404 零检出、kit 资源封装、上传取消队列、`?preview_skin=` 跨页保持与退出、`/login?next=` 回跳与外域拒绝、游客真实上传与复制链接 UI，并自动保存各皮肤截图。
 
 运行方式：
 
@@ -266,7 +268,7 @@ node scripts/e2e-skins.mjs
 
 1. **Starter 参考模板（推荐起点）**：`internal/skin/starter/`（通过 `picfast skin init` 释放）。纯 HTML/CSS/JS 免构建实现全部 6 个路由，演示了安全的 `el()` DOM 构建器（不用 `innerHTML`、不用内联 `onclick`）、中英双语 `pf.messages`、`pf.upload` 进度与取消、图片搜索/分页/复制/删除、相册与标签管理、`pf.strategies.list` 等标准模式。
 2. **默认皮肤参考实现**：源码在 `web/skins/default/`（React + Vite 多入口构建，运行数据层同样调用 `window.PicFastKit` 的能力，证明 kit 能承载复杂界面）。`third-party` 若要使用 React/Vite 构建自己的皮肤，记得把 Vite `base` 设为 `'./'`，并保证 `skin.yaml`、构建后的 HTML/JS/CSS 与 preview 图位于同一目录树根层级。
-3. **官方可选皮肤包源码**：仓库 `web/official-skins/` 下有 `pop`（气泡）、`muse`（缪斯）、`lumen`（观片台）、`tint`（染色）四套纯 HTML/CSS/JS 皮肤源码，构建时由 `web/scripts/pack-official-skins.mjs` 打包成 zip 分发到 `dist/official-skins/`，站长按需下载或快速安装。`pop`、`muse`、`lumen` 均完整实现全部 6 个皮肤路由；`tint` 有意只实现 `home` 和 `gallery` 两个路由，作为“部分路由自动回落默认皮肤”的演示示例。
+3. **官方可选皮肤包源码**：仓库 `web/official-skins/` 下有 `pop`（气泡）、`muse`（缪斯）、`lumen`（观片台）、`tint`（染色）四套纯 HTML/CSS/JS 皮肤源码，构建时由 `web/scripts/pack-official-skins.mjs` 打包成 zip 分发到 `dist/official-skins/`，站长按需下载或快速安装。`pop`（气泡贴纸）、`muse`（暗夜典藏美术馆，默认深色系）、`lumen`（精密光学工作台）、`tint`（照片取色彩色玻璃，v2 起）四套官方包均完整实现全部 6 个皮肤路由，各自代表不同风格象限。部分路由自动回落机制本身仍然支持任意第三方部分路由皮肤，并由 `scripts/e2e-skins.mjs` 的迷你单路由皮肤测试覆盖。
    - 本地单独打包测试 zip（zip 根目录直接放 `skin.yaml`）：
      ```sh
      cd web/official-skins/tint && zip -r /tmp/tint-skin.zip . && cd -

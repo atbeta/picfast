@@ -264,7 +264,7 @@ async function main() {
     { id: 'pop', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
     { id: 'muse', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
     { id: 'lumen', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
-    { id: 'tint', routes: ['home', 'gallery'] },
+    { id: 'tint', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
     { id: 'aurora', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
   ]
   const guestHttp = await pwRequest.newContext({ baseURL: BASE })
@@ -341,6 +341,10 @@ async function main() {
       await member.waitForTimeout(600)
       const len = await member.evaluate(() => document.body.innerText.trim().length)
       check(len > 0, `[${s.id}] ${route} page body non-empty`)
+      if (s.id === 'muse' && route === 'gallery') {
+        const isDarkClass = await member.evaluate(() => document.documentElement.classList.contains('dark'))
+        check(isDarkClass, '[muse] defaults to dark night museum when user has no local theme override')
+      }
       if (route === 'gallery' && s.routes.includes('gallery')) {
         const galImgs = await member.evaluate(() => Array.from(document.querySelectorAll('img')).filter((im) => im.naturalWidth > 0).length)
         check(galImgs >= 3, `[${s.id}] gallery actually loaded >=3 image thumbnails (loaded=${galImgs})`)
@@ -412,6 +416,25 @@ async function main() {
   await guestCtx.close()
 
   const memberStorageState = await sharedMemberCtx.storageState()
+  // Fallback regression via an explicit single-route partial skin
+  {
+    const tmpMini = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-mini-skin-'))
+    fs.writeFileSync(path.join(tmpMini, 'skin.yaml'), 'id: mini-home\nname: Mini Home\nversion: 1.0.0\nroutes: [home]\n')
+    fs.writeFileSync(path.join(tmpMini, 'index.html'), '<!doctype html><html><head></head><body>mini-home-only</body></html>')
+    const miniZip = path.join(tmpMini, 'mini.zip')
+    fs.writeFileSync(miniZip, packDir(tmpMini))
+    const fd = new FormData()
+    fd.append('file', new Blob([fs.readFileSync(miniZip)], { type: 'application/zip' }), 'mini.zip')
+    const ins = await fetch(BASE + '/api/v1/admin/skins/install', { method: 'POST', headers: { Authorization: 'Bearer ' + adminToken }, body: fd })
+    check(ins.status === 200, 'Installed partial skin mini-home (only home route) for fallback test')
+    await setActiveSkin('mini-home')
+    const fbRes = await pwRequest.newContext({ baseURL: BASE })
+    const galHtml = await fbRes.get(BASE + '/gallery')
+    check(galHtml.headers()['x-picfast-skin'] === 'default' && galHtml.headers()['x-picfast-skin-fallback'] === 'mini-home', 'Partial skin unimplemented route /gallery falls back to default with fallback header')
+    await fbRes.dispose()
+    await setActiveSkin('default')
+  }
+
   await sharedMemberCtx.close()
 
   // --- Phase 4: Cross-page preview persistence and exit (real browser) ---
@@ -613,6 +636,44 @@ async function main() {
       check(leftCancelButtons === 1, 'Upload queue per-item cancel X removes cancelled item while other upload continues', 'remaining item cancel buttons=' + leftCancelButtons)
     }
     await pp.unroute('**/api/v1/images**')
+
+    // 5. Visibility filter select calls server with permission=0 and filters results
+    await adminApi('PATCH', '/images/' + firstKey, { permission: 0 })
+    await pp.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+    const [visResp] = await Promise.all([
+      pp.waitForResponse((r) => r.url().includes('/api/v1/images?') && r.url().includes('permission=0') && r.status() === 200),
+      pp.locator('.pf-skin-mat select').nth(1).selectOption('0'),
+    ])
+    const visJson = await visResp.json()
+    const onlyPrivate = (visJson.data.items || []).every((it) => it.permission === 0) && visJson.data.total >= 1
+    check(onlyPrivate, 'Default gallery visibility filter requests permission=0 and returns only private images', 'total=' + visJson.data.total)
+    await pp.locator('.pf-skin-mat select').nth(1).selectOption('all')
+    await adminApi('PATCH', '/images/' + firstKey, { permission: 1 })
+
+    // 6. View mode switcher framed -> list -> compact -> framed
+    await pp.locator('button[title="列表视图"], button[title="List view"]').click()
+    await pp.locator('[data-view="list"]').waitFor({ state: 'visible', timeout: 5000 })
+    await pp.locator('button[title="紧凑缩略"], button[title="Compact tiles"]').click()
+    await pp.locator('[data-view="compact"]').waitFor({ state: 'visible', timeout: 5000 })
+    await pp.locator('button[title="装裱网格"], button[title="Framed grid"]').click()
+    await pp.locator('[data-view="framed"]').waitFor({ state: 'visible', timeout: 5000 })
+    check(true, 'Default gallery view mode switcher cycles list / compact / framed views')
+
+    // 7. Detail drawer ArrowRight keyboard navigation and tag add form
+    await pp.locator('[data-view="framed"] .pf-skin-mat.group').first().click()
+    await pp.locator('aside').first().waitFor({ state: 'visible', timeout: 5000 })
+    await pp.keyboard.press('ArrowRight')
+    await pp.waitForTimeout(300)
+    const posText = await pp.locator('aside h2').innerText()
+    check(/2\s*\/\s*\d+/.test(posText), 'Drawer ArrowRight navigates to next image in current list', 'header=' + posText)
+    const drawerTag = '抽屉标签' + stamp
+    await pp.locator('aside form input').fill(drawerTag)
+    await Promise.all([
+      pp.waitForResponse((r) => /\/api\/v1\/images\/\d+\/tags$/.test(r.url()) && r.request().method() === 'POST'),
+      pp.locator('aside form button[type="submit"]').click(),
+    ])
+    await pp.locator('aside').getByText('#' + drawerTag).first().waitFor({ state: 'visible', timeout: 6000 })
+    check(true, 'Drawer tag form creates & attaches tag and renders tag chip')
     await pCtx.close()
   } catch (e) {
     check(false, 'Phase 5 default skin polish checks threw unexpectedly', e.message)

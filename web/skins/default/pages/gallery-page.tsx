@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Search, Copy, Check, CheckSquare, Square, Trash2, X, ExternalLink, ChevronLeft, ChevronRight, Upload } from 'lucide-react'
+import {
+  Search, Copy, Check, CheckSquare, Square, Trash2, X, ExternalLink,
+  ChevronLeft, ChevronRight, Upload, LayoutGrid, Rows3, List, Plus,
+} from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -33,6 +36,8 @@ const FORMATS = [
   { id: 'bbcode', label: 'BBCode' },
 ]
 
+type ViewMode = 'framed' | 'compact' | 'list'
+
 export function GalleryPage() {
   const { t } = useTranslation()
   const kit = getKit()
@@ -56,15 +61,28 @@ export function GalleryPage() {
       return { value: typeof updater === 'function' ? updater(cur) : updater, forKey: filterKey }
     })
   }
+
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
+  const [permFilter, setPermFilter] = useState<'all' | '1' | '0'>('all')
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      const v = localStorage.getItem('pf_gallery_view')
+      return v === 'compact' || v === 'list' ? v : 'framed'
+    } catch {
+      return 'framed'
+    }
+  })
   const [format, setFormat] = useState(() => {
     try { return localStorage.getItem('pf_copy_format') || 'url' } catch { return 'url' }
   })
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [active, setActive] = useState<SkinImage | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const pageSize = 24
+  const [tagInput, setTagInput] = useState('')
+  const [tagBusy, setTagBusy] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const pageSize = viewMode === 'compact' ? 60 : viewMode === 'list' ? 40 : 24
 
   const { data: albumsData } = useQuery({
     queryKey: ['skin-albums'],
@@ -75,27 +93,75 @@ export function GalleryPage() {
   const { data: tagsData } = useQuery({
     queryKey: ['skin-tags'],
     queryFn: () => kit.tags.list(),
-    enabled: tagIds.length > 0,
   })
 
   const { data, isLoading } = useQuery<ImagePageData>({
-    queryKey: ['skin-images', page, albumId, keyword, tagIdsParam, queue.completedVersion],
+    queryKey: ['skin-images', page, pageSize, albumId, keyword, permFilter, tagIdsParam, queue.completedVersion],
     queryFn: () =>
       kit.images.list({
         page,
         page_size: pageSize,
         album_id: albumId || undefined,
         keyword: keyword || undefined,
+        permission: permFilter === 'all' ? undefined : Number(permFilter),
         tag_ids: tagIds.length ? tagIds : undefined,
-      }),
+      }) as Promise<ImagePageData>,
   })
 
-  const items = data?.items ?? []
+  const items = useMemo(() => data?.items ?? [], [data])
   const totalPages = data ? (data.total_pages > 0 ? data.total_pages : Math.max(1, Math.ceil(data.total / pageSize))) : 1
   const uploadingPlaceholders = useMemo(
-    () => queue.items.filter((it) => it.status !== 'done' && it.status !== 'error').slice(0, 8),
-    [queue.items],
+    () => queue.items.filter((it) => it.status !== 'done' && it.status !== 'error').slice(0, viewMode === 'compact' ? 12 : 8),
+    [queue.items, viewMode],
   )
+
+  const activeIndex = active ? items.findIndex((im) => im.key === active.key) : -1
+
+  const { data: activeTags = [] } = useQuery({
+    queryKey: ['skin-image-tags', active?.id],
+    queryFn: () => kit.tags.forImage(active!.id),
+    enabled: !!active,
+  })
+
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
+      const target = e.target as HTMLElement | null
+      const inField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      if (e.key === 'Escape') {
+        setActive(null)
+      } else if (!inField && e.key === 'ArrowLeft' && activeIndex > 0) {
+        e.preventDefault()
+        setActive(items[activeIndex - 1])
+      } else if (!inField && e.key === 'ArrowRight' && activeIndex >= 0 && activeIndex < items.length - 1) {
+        e.preventDefault()
+        setActive(items[activeIndex + 1])
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, activeIndex, items])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || active || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      if (e.key === '/') {
+        e.preventDefault()
+        searchRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active])
+
+  const changeView = (v: ViewMode) => {
+    setViewMode(v)
+    setPage(1)
+    try { localStorage.setItem('pf_gallery_view', v) } catch { /* ignore */ }
+  }
 
   const toggleSelect = (key: string) => {
     setSelected((prev) => {
@@ -161,14 +227,36 @@ export function GalleryPage() {
     }
   }
 
-  useEffect(() => {
-    if (!active) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActive(null)
+  const addTagToActive = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    const raw = tagInput.trim()
+    if (!raw || !active || tagBusy) return
+    setTagBusy(true)
+    try {
+      const existing = (tagsData ?? []).find((tg) => tg.name.toLowerCase() === raw.toLowerCase())
+      const tagId = existing ? existing.id : (await kit.tags.create({ name: raw })).id
+      await kit.tags.addToImage(active.id, tagId)
+      setTagInput('')
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['skin-image-tags', active.id] }),
+        qc.invalidateQueries({ queryKey: ['skin-tags'] }),
+      ])
+    } catch (err) {
+      toast.error((err as Error).message || t('skin.saveFailed'))
+    } finally {
+      setTagBusy(false)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [active])
+  }
+
+  const removeTagFromActive = async (tagId: number) => {
+    if (!active) return
+    try {
+      await kit.tags.removeFromImage(active.id, tagId)
+      await qc.invalidateQueries({ queryKey: ['skin-image-tags', active.id] })
+    } catch (err) {
+      toast.error((err as Error).message || t('skin.saveFailed'))
+    }
+  }
 
   const clearTagFilter = () => {
     const next = new URLSearchParams(searchParams)
@@ -181,73 +269,116 @@ export function GalleryPage() {
 
   return (
     <SkinShell>
-      <div className="space-y-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="space-y-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{t('skin.gallery')}</h1>
             <p className="mt-1 text-xs text-muted-foreground">{t('skin.uploadAnywhereHint')}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  setPage(1)
-                  setKeyword(keywordInput.trim())
-                }}
-              >
-                <input
-                  value={keywordInput}
-                  onChange={(e) => setKeywordInput(e.target.value)}
-                  placeholder={t('skin.searchPlaceholder')}
-                  className="h-9 w-48 rounded-lg border border-input bg-card pl-8 pr-3 text-xs outline-none focus:border-primary sm:w-56"
-                />
-              </form>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-lg border border-input bg-card p-0.5">
+              {([
+                { id: 'framed' as const, icon: LayoutGrid, label: t('skin.viewFramed') },
+                { id: 'compact' as const, icon: Rows3, label: t('skin.viewCompact') },
+                { id: 'list' as const, icon: List, label: t('skin.viewList') },
+              ]).map((v) => {
+                const Icon = v.icon
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => changeView(v.id)}
+                    title={v.label}
+                    aria-label={v.label}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                      viewMode === v.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Icon className="size-3.5" />
+                    <span className="hidden sm:inline">{v.label}</span>
+                  </button>
+                )
+              })}
             </div>
-
-            <select
-              value={albumId || 'all'}
-              onChange={(e) => {
-                const v = e.target.value === 'all' ? 0 : Number(e.target.value)
-                setPage(1)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('album_id', String(v))
-                else next.delete('album_id')
-                setSearchParams(next, { replace: true })
-              }}
-              className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs outline-none"
-            >
-              <option value="all">{t('common.all')}</option>
-              {albums.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
-
-            <div className="flex items-center gap-1 rounded-lg border border-input bg-card p-1">
-              {FORMATS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => {
-                    setFormat(f.id)
-                    try { localStorage.setItem('pf_copy_format', f.id) } catch { /* ignore */ }
-                  }}
-                  className={`rounded-md px-2 py-1 text-[11px] font-medium ${
-                    format === f.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
             <Button size="sm" variant="outline" onClick={() => {
               const keys = items.map((im) => im.key)
               setSelected((prev) => (prev.size === keys.length ? new Set() : new Set(keys)))
             }}>
               {selected.size === items.length && items.length > 0 ? t('skin.deselectAll') : t('skin.selectAllPage')}
             </Button>
+          </div>
+        </div>
+
+        <div className="pf-skin-mat flex flex-wrap items-center gap-2.5 rounded-xl p-3">
+          <div className="relative min-w-[180px] flex-1 sm:flex-none">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                setPage(1)
+                setKeyword(keywordInput.trim())
+              }}
+            >
+              <input
+                ref={searchRef}
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+                placeholder={t('skin.searchPlaceholder')}
+                className="h-9 w-full rounded-lg border border-input bg-background pl-8 pr-10 text-xs outline-none focus:border-primary sm:w-56"
+              />
+              <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-border px-1 text-[10px] text-muted-foreground sm:inline">/</kbd>
+            </form>
+          </div>
+
+          <select
+            value={albumId || 'all'}
+            onChange={(e) => {
+              const v = e.target.value === 'all' ? 0 : Number(e.target.value)
+              setPage(1)
+              const next = new URLSearchParams(searchParams)
+              if (v) next.set('album_id', String(v))
+              else next.delete('album_id')
+              setSearchParams(next, { replace: true })
+            }}
+            aria-label={t('skin.albumsPage')}
+            className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none"
+          >
+            <option value="all">{t('common.all')}</option>
+            {albums.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+
+          <select
+            value={permFilter}
+            onChange={(e) => {
+              setPermFilter(e.target.value as 'all' | '1' | '0')
+              setPage(1)
+            }}
+            aria-label={t('skin.permission')}
+            className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none"
+          >
+            <option value="all">{t('skin.visibilityAll')}</option>
+            <option value="1">{t('skin.publicFilter')}</option>
+            <option value="0">{t('skin.privateFilter')}</option>
+          </select>
+
+          <div className="ml-auto flex items-center gap-1 rounded-lg border border-input bg-background p-1">
+            {FORMATS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  setFormat(f.id)
+                  try { localStorage.setItem('pf_copy_format', f.id) } catch { /* ignore */ }
+                }}
+                className={`rounded-md px-2 py-1 text-[11px] font-medium ${
+                  format === f.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -301,7 +432,7 @@ export function GalleryPage() {
         )}
 
         {uploadingPlaceholders.length > 0 && (
-          <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+          <div className={`grid gap-3 ${viewMode === 'compact' ? 'grid-cols-3 sm:grid-cols-5 md:grid-cols-8' : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 sm:gap-5'}`}>
             {uploadingPlaceholders.map((it) => (
               <div key={it.localId} className="pf-skin-mat rounded-xl p-2.5">
                 <div className="pf-skin-frame relative aspect-square overflow-hidden">
@@ -334,19 +465,56 @@ export function GalleryPage() {
               {t('skin.uploadPage')}
             </Link>
           </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+        ) : viewMode === 'list' ? (
+          <div className="pf-skin-mat divide-y divide-border/50 overflow-hidden rounded-xl" data-view="list">
             {items.map((img) => {
               const isSel = selected.has(img.key)
+              return (
+                <div key={img.key} className={`flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/40 ${isSel ? 'bg-primary/5' : ''}`}>
+                  <button type="button" onClick={() => toggleSelect(img.key)} className={`shrink-0 rounded p-1 ${isSel ? 'text-primary' : 'text-muted-foreground/60'}`}>
+                    {isSel ? <CheckSquare className="size-4" /> : <Square className="size-4" />}
+                  </button>
+                  <button type="button" onClick={() => setActive(img)} className="size-12 shrink-0 overflow-hidden rounded-md border border-border/40 bg-muted/30">
+                    <img src={imageThumb(img)} alt={img.origin_name} loading="lazy" className="size-full object-cover" />
+                  </button>
+                  <button type="button" onClick={() => setActive(img)} className="min-w-0 flex-1 text-left">
+                    <p className="truncate text-sm font-medium text-foreground/90">{img.origin_name}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {img.width}×{img.height} · {formatBytes(img.size_bytes)} · {img.permission === 0 ? t('skin.privateLabel') : t('skin.publicLabel')}
+                    </p>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button size="sm" variant="outline" onClick={() => void copySingle(img)}>
+                      {copiedId === img.key ? <Check className="mr-1 size-3 text-primary" /> : <Copy className="mr-1 size-3" />}
+                      {format.toUpperCase()}
+                    </Button>
+                    <Link to={`/images/${encodeURIComponent(img.key)}`} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" title={t('skin.openFullPage')}>
+                      <ExternalLink className="size-3.5" />
+                    </Link>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className={
+            viewMode === 'compact'
+              ? 'grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-9'
+              : 'grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6'
+          } data-view={viewMode}>
+            {items.map((img) => {
+              const isSel = selected.has(img.key)
+              const compact = viewMode === 'compact'
               return (
                 <div
                   key={img.key}
                   onClick={() => setActive(img)}
-                  className={`pf-skin-mat group cursor-pointer rounded-xl p-2.5 transition-all hover:-translate-y-0.5 hover:shadow-lg ${
-                    isSel ? 'ring-2 ring-primary' : ''
-                  }`}
+                  className={`pf-skin-mat group cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-lg ${
+                    compact ? 'rounded-lg p-1.5' : 'rounded-xl p-2.5'
+                  } ${isSel ? 'ring-2 ring-primary' : ''}`}
+                  title={compact ? `${img.origin_name} · ${formatBytes(img.size_bytes)}` : undefined}
                 >
-                  <div className="pf-skin-frame relative aspect-square overflow-hidden">
+                  <div className={`pf-skin-frame relative aspect-square overflow-hidden ${compact ? '!p-1' : ''}`}>
                     <img
                       src={imageThumb(img)}
                       alt={img.origin_name}
@@ -359,11 +527,11 @@ export function GalleryPage() {
                         e.stopPropagation()
                         toggleSelect(img.key)
                       }}
-                      className={`absolute left-2 top-2 rounded-md bg-background/90 p-1 shadow-sm transition-opacity ${
+                      className={`pf-hover-action absolute left-1.5 top-1.5 rounded-md bg-background/90 p-1 shadow-sm transition-opacity ${
                         isSel ? 'opacity-100 text-primary' : 'opacity-0 group-hover:opacity-100 text-muted-foreground'
                       }`}
                     >
-                      {isSel ? <CheckSquare className="size-4" /> : <Square className="size-4" />}
+                      {isSel ? <CheckSquare className={compact ? 'size-3' : 'size-4'} /> : <Square className={compact ? 'size-3' : 'size-4'} />}
                     </button>
                     <button
                       type="button"
@@ -371,18 +539,22 @@ export function GalleryPage() {
                         e.stopPropagation()
                         void copySingle(img)
                       }}
-                      className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-background/92 px-2 py-1 text-[11px] font-medium text-foreground opacity-0 shadow-sm transition-opacity hover:bg-background group-hover:opacity-100"
+                      className="pf-hover-action absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-md bg-background/95 px-1.5 py-1 text-[10px] font-medium text-foreground opacity-0 shadow-sm transition-opacity hover:bg-background group-hover:opacity-100"
                     >
                       {copiedId === img.key ? <Check className="size-3 text-primary" /> : <Copy className="size-3" />}
-                      {format.toUpperCase()}
+                      {!compact && format.toUpperCase()}
                     </button>
                   </div>
-                  <p className="mt-2.5 truncate px-0.5 text-xs font-medium text-foreground/90" title={img.origin_name}>
-                    {img.origin_name}
-                  </p>
-                  <p className="px-0.5 text-[11px] text-muted-foreground/80">
-                    {formatBytes(img.size_bytes)} · {img.permission === 0 ? t('skin.privateLabel') : t('skin.publicLabel')}
-                  </p>
+                  {!compact && (
+                    <>
+                      <p className="mt-2.5 truncate px-0.5 text-xs font-medium text-foreground/90" title={img.origin_name}>
+                        {img.origin_name}
+                      </p>
+                      <p className="px-0.5 text-[11px] text-muted-foreground/80">
+                        {formatBytes(img.size_bytes)} · {img.permission === 0 ? t('skin.privateLabel') : t('skin.publicLabel')}
+                      </p>
+                    </>
+                  )}
                 </div>
               )
             })}
@@ -411,8 +583,31 @@ export function GalleryPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">{t('skin.details')}</h2>
-              <div className="flex items-center gap-1">
+              <h2 className="text-sm font-semibold">
+                {t('skin.details')}
+                {activeIndex >= 0 && <span className="ml-2 font-normal text-muted-foreground">{activeIndex + 1} / {items.length}</span>}
+              </h2>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  disabled={activeIndex <= 0}
+                  onClick={() => setActive(items[activeIndex - 1])}
+                  title={t('skin.prevImage')}
+                  aria-label={t('skin.prevImage')}
+                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={activeIndex < 0 || activeIndex >= items.length - 1}
+                  onClick={() => setActive(items[activeIndex + 1])}
+                  title={t('skin.nextImage')}
+                  aria-label={t('skin.nextImage')}
+                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
                 <Link
                   to={`/images/${encodeURIComponent(active.key)}`}
                   className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -420,14 +615,34 @@ export function GalleryPage() {
                 >
                   <ExternalLink className="size-4" />
                 </Link>
-                <button type="button" onClick={() => setActive(null)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted">
+                <button type="button" onClick={() => setActive(null)} title={t('common.close')} className="rounded-lg p-2 text-muted-foreground hover:bg-muted">
                   <X className="size-4" />
                 </button>
               </div>
             </div>
 
-            <div className="pf-skin-frame flex items-center justify-center">
+            <div className="pf-skin-frame relative flex items-center justify-center">
               <img src={imageURL(active)} alt={active.origin_name} className="max-h-[40vh] w-auto rounded-md object-contain" />
+              {activeIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActive(items[activeIndex - 1])}
+                  className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-background/85 p-2 shadow hover:bg-background"
+                  aria-label={t('skin.prevImage')}
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+              )}
+              {activeIndex >= 0 && activeIndex < items.length - 1 && (
+                <button
+                  type="button"
+                  onClick={() => setActive(items[activeIndex + 1])}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-background/85 p-2 shadow hover:bg-background"
+                  aria-label={t('skin.nextImage')}
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+              )}
             </div>
 
             <div className="mt-5 space-y-1.5">
@@ -485,6 +700,42 @@ export function GalleryPage() {
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            <div className="mt-4 space-y-2.5 border-t border-border/50 pt-4 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">{t('skin.imageTagsLabel')}</span>
+                <span className="text-[11px] text-muted-foreground/60">{activeTags.length}</span>
+              </div>
+              {activeTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeTags.map((tg) => (
+                    <span key={tg.id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-[11px]">
+                      #{tg.name}
+                      <button type="button" onClick={() => void removeTagFromActive(tg.id)} className="rounded-full p-0.5 hover:bg-border" aria-label={`Remove tag ${tg.name}`}>
+                        <X className="size-2.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <form onSubmit={(e) => void addTagToActive(e)} className="flex gap-1.5">
+                <input
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  placeholder={t('skin.addTagPlaceholder')}
+                  list="pf-gallery-tag-options"
+                  maxLength={255}
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus:border-primary"
+                />
+                <datalist id="pf-gallery-tag-options">
+                  {(tagsData ?? []).map((tg) => <option key={tg.id} value={tg.name} />)}
+                </datalist>
+                <Button type="submit" size="sm" variant="outline" disabled={!tagInput.trim() || tagBusy}>
+                  <Plus className="size-3" />
+                  {t('skin.addTagButton')}
+                </Button>
+              </form>
             </div>
 
             {active.exif_data && (

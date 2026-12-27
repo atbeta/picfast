@@ -62,3 +62,9 @@
   transition: filter 0.22s ease-out;
   will-change: filter;
 }
+
+@media (hover: none), (pointer: coarse) {
+  .pf-hover-action {
+    opacity: 1 !important;
+  }
+}

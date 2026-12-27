@@ -197,9 +197,19 @@
     return ttl;
   }
 
+  function museIsDark() {
+    var ls = null;
+    try { ls = localStorage.getItem('theme'); } catch (e) { /* ignore */ }
+    if (ls === 'dark') return true;
+    if (ls === 'light') return false;
+    if (ls === 'system') return pf.theme() === 'dark';
+    return true;
+  }
+
   function updateChrome() {
-    var isDark = pf.theme() === 'dark';
+    var isDark = museIsDark();
     document.documentElement.classList.toggle('dark', isDark);
+    try { document.documentElement.style.colorScheme = isDark ? 'dark' : 'light'; } catch (e) {}
     document.getElementById('brand').textContent = ((pf.boot.app_name || 'PicFast')).toUpperCase();
     document.getElementById('themeBtn').textContent = isDark ? '夜 · Night' : '昼 · Day';
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
@@ -213,7 +223,7 @@
   }
 
   document.getElementById('themeBtn').addEventListener('click', function () {
-    pf.setTheme(pf.theme() === 'dark' ? 'light' : 'dark');
+    pf.setTheme(museIsDark() ? 'light' : 'dark');
   });
   document.getElementById('langBtn').addEventListener('click', function () {
     pf.setLocale(pf.locale().toLowerCase().indexOf('zh') === 0 ? 'en-US' : 'zh-CN');

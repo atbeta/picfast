@@ -1,7 +1,7 @@
 id: tint
 name: 染色 Stained
-description: Seed art skin — glass panes painted from the dominant color of your photographs. Implements home and gallery; other routes fall back to default.
-version: 1.1.0
+description: Living stained-glass skin — ambient room color and jewel accents drawn from your photographs. Implements all six routes.
+version: 2.0.0
 author: PicFast
 homepage: https://github.com/atbeta/picfast
 min_skin_api: 1
@@ -11,4 +11,8 @@ capabilities: [guest-upload, member-upload, library-write]
 routes:
   - home
   - gallery
-preview: preview.svg
+  - upload
+  - albums
+  - tags
+  - image
+preview: preview.jpg
