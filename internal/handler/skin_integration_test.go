@@ -272,46 +272,138 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 	}
 }
 
-func TestBundledCuratedSkinLifecycle(t *testing.T) {
+func TestOfficialSkinPackageParityWithThirdParty(t *testing.T) {
 	env, webDir, _ := newSkinWebEnv(t)
 	group, _, _ := env.seedSetup(t)
-	admin := testutil.SeedUser(t, env.DB, group.ID, "bundled-admin@example.com", "password123", string(domain.RoleUser))
+	admin := testutil.SeedUser(t, env.DB, group.ID, "official-admin@example.com", "password123", string(domain.RoleUser))
 	makeAdmin(t, env, admin.ID)
 
-	popDir := filepath.Join(webDir, "skins", "pop")
-	if err := os.MkdirAll(popDir, 0o755); err != nil {
+	officialDir := filepath.Join(webDir, "official-skins")
+	if err := os.MkdirAll(officialDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.WriteFile(filepath.Join(popDir, "skin.yaml"), []byte("id: pop\nname: Pop\nmin_skin_api: 1\nroutes: [home, gallery]\npreview: preview.svg\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(popDir, "index.html"), []byte("<html><body>bundled-pop</body></html>"), 0o644)
-	_ = os.WriteFile(filepath.Join(popDir, "preview.svg"), []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"), 0o644)
-
-	listReq := env.authReq(t, http.MethodGet, "/api/v1/admin/skins", nil, admin.ID, domain.RoleAdmin, group.ID)
-	listRec := doReq(env.Router, listReq)
-	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), `"id":"pop"`) || !strings.Contains(listRec.Body.String(), `"builtin":true`) || !strings.Contains(listRec.Body.String(), `"preview_url":"/skins/pop/preview.svg"`) {
-		t.Fatalf("bundled pop skin missing from list: %s", listRec.Body.String())
-	}
-
-	act := env.authReq(t, http.MethodPut, "/api/v1/admin/skins/active", map[string]any{"skin": "pop"}, admin.ID, domain.RoleAdmin, group.ID)
-	if r := doReq(env.Router, act); r.Code != http.StatusOK {
-		t.Fatalf("activate bundled pop failed: %d %s", r.Code, r.Body.String())
-	}
-	home := doReq(env.Router, newJSONReq(t, http.MethodGet, "/", nil))
-	if !strings.Contains(home.Body.String(), "bundled-pop") || home.Header().Get("X-Picfast-Skin") != "pop" {
-		t.Fatalf("bundled pop not served at /: %v %s", home.Header(), home.Body.String())
-	}
-
-	del := env.authReq(t, http.MethodDelete, "/api/v1/admin/skins/pop", nil, admin.ID, domain.RoleAdmin, group.ID)
-	if r := doReq(env.Router, del); r.Code != http.StatusBadRequest {
-		t.Fatalf("bundled skin delete must be rejected, got %d", r.Code)
-	}
-
-	overwriteZip := buildSkinZip(t, map[string]string{
-		"skin.yaml":  "id: pop\nroutes: [home]\n",
-		"index.html": "<html>evil</html>",
+	pkgZip := buildSkinZip(t, map[string]string{
+		"skin.yaml":   "id: pop\nname: Pop\nversion: 1.0.0\nmin_skin_api: 1\nroutes: [home, gallery]\npreview: preview.jpg\n",
+		"index.html":  "<html><body>pop-official-marker</body></html>",
+		"preview.jpg": "fake-jpeg-bytes",
 	})
-	if res := uploadSkinZip(t, env, admin.ID, group.ID, overwriteZip, ""); res.code != http.StatusBadRequest {
-		t.Fatalf("overwriting bundled skin must be rejected, got %d", res.code)
+	if err := os.WriteFile(filepath.Join(officialDir, "pop.zip"), pkgZip.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(officialDir, "pop.jpg"), []byte("fake-jpeg-bytes"), 0o644)
+
+	type listSnap struct {
+		itemCount     int
+		popItem       map[string]any
+		officialCount int
+		popPkg        map[string]any
+	}
+	parseList := func() listSnap {
+		t.Helper()
+		req := env.authReq(t, http.MethodGet, "/api/v1/admin/skins", nil, admin.ID, domain.RoleAdmin, group.ID)
+		rec := doReq(env.Router, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("list skins status %d", rec.Code)
+		}
+		var body struct {
+			Data struct {
+				Items    []map[string]any `json:"items"`
+				Official []map[string]any `json:"official"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		find := func(list []map[string]any, id string) map[string]any {
+			for _, m := range list {
+				if m["id"] == id {
+					return m
+				}
+			}
+			return nil
+		}
+		return listSnap{itemCount: len(body.Data.Items), popItem: find(body.Data.Items, "pop"), officialCount: len(body.Data.Official), popPkg: find(body.Data.Official, "pop")}
+	}
+
+	// Only default preinstalled; pop offered as downloadable/installable package.
+	s := parseList()
+	if s.itemCount != 1 || s.popItem != nil {
+		t.Fatalf("official skin must NOT be preinstalled: %+v", s.popItem)
+	}
+	popPkg := s.popPkg
+	if popPkg == nil || popPkg["installed"] != false || popPkg["download_url"] != "/official-skins/pop.zip" || popPkg["preview_url"] != "/official-skins/pop.jpg" {
+		t.Fatalf("official package metadata wrong: %+v", popPkg)
+	}
+
+	// Public download of zip and preview image works.
+	zipDl := doReq(env.Router, newJSONReq(t, http.MethodGet, "/official-skins/pop.zip", nil))
+	if zipDl.Code != http.StatusOK || zipDl.Header().Get("Content-Type") != "application/zip" {
+		t.Fatalf("official zip download failed: %d %s", zipDl.Code, zipDl.Header().Get("Content-Type"))
+	}
+	pv := doReq(env.Router, newJSONReq(t, http.MethodGet, "/official-skins/pop.jpg", nil))
+	if pv.Code != http.StatusOK || pv.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("official preview download failed: %d", pv.Code)
+	}
+	if bad := doReq(env.Router, newJSONReq(t, http.MethodGet, "/official-skins/pop.txt", nil)); bad.Code != http.StatusNotFound {
+		t.Fatalf("unexpected official file extension must 404: %d", bad.Code)
+	}
+
+	// Quick install via official package endpoint.
+	qi := env.authReq(t, http.MethodPost, "/api/v1/admin/skins/install-official", map[string]any{"id": "pop"}, admin.ID, domain.RoleAdmin, group.ID)
+	if r := doReq(env.Router, qi); r.Code != http.StatusOK {
+		t.Fatalf("quick install official failed: %d %s", r.Code, r.Body.String())
+	}
+	s = parseList()
+	popItem := s.popItem
+	if popItem == nil || popItem["builtin"] != false {
+		t.Fatalf("installed official skin must have builtin=false like third-party: %+v", popItem)
+	}
+	if s.popPkg["installed"] != true {
+		t.Fatalf("official package should now show installed=true")
+	}
+
+	// Bad ids rejected.
+	for _, badID := range []string{"../evil", "default", "missing-skin"} {
+		b := env.authReq(t, http.MethodPost, "/api/v1/admin/skins/install-official", map[string]any{"id": badID}, admin.ID, domain.RoleAdmin, group.ID)
+		if r := doReq(env.Router, b); r.Code == http.StatusOK {
+			t.Fatalf("install-official %q must not succeed", badID)
+		}
+	}
+
+	// Activate and serve from skins_dir.
+	act := env.authReq(t, http.MethodPut, "/api/v1/admin/skins/active", map[string]any{"skin": "pop"}, admin.ID, domain.RoleAdmin, group.ID)
+	doReq(env.Router, act)
+	home := doReq(env.Router, newJSONReq(t, http.MethodGet, "/", nil))
+	if !strings.Contains(home.Body.String(), "pop-official-marker") || home.Header().Get("X-Picfast-Skin") != "pop" {
+		t.Fatalf("installed official skin not served: %s", home.Body.String())
+	}
+
+	// Reinstall/overwrite via regular third-party zip upload works (update parity).
+	updateZip := buildSkinZip(t, map[string]string{
+		"skin.yaml":  "id: pop\nname: Pop\nversion: 1.0.1\nroutes: [home]\n",
+		"index.html": "<html><body>pop-v101</body></html>",
+	})
+	if res := uploadSkinZip(t, env, admin.ID, group.ID, updateZip, ""); res.code != http.StatusOK {
+		t.Fatalf("reinstalling official skin via zip must succeed: %d %s", res.code, res.body)
+	}
+	s = parseList()
+	if s.popPkg["update_available"] != true {
+		t.Fatalf("expected update_available when zip version differs from official package")
+	}
+
+	// Delete installed official skin just like third-party, auto-reset active skin.
+	del := env.authReq(t, http.MethodDelete, "/api/v1/admin/skins/pop", nil, admin.ID, domain.RoleAdmin, group.ID)
+	delRec := doReq(env.Router, del)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("uninstalling installed official skin failed: %d %s", delRec.Code, delRec.Body.String())
+	}
+	s = parseList()
+	if s.popItem != nil || s.itemCount != 1 || s.popPkg["installed"] != false {
+		t.Fatalf("official skin not cleanly uninstalled: %+v", s.popItem)
+	}
+	afterDelHome := doReq(env.Router, newJSONReq(t, http.MethodGet, "/", nil))
+	if afterDelHome.Header().Get("X-Picfast-Skin") != "default" {
+		t.Fatalf("after uninstall active skin must fall back to default")
 	}
 }
 

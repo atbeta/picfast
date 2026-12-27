@@ -162,11 +162,11 @@ preview: preview.jpg     # 可选
 | D5 环境色染色 | 默认开，`theme_config.ambient_color` 可关 |
 | D6 公开图库 | 缓做 |
 | D7 后端配合项 | 随实施补齐（不新增本方案非必需的外观字段，如圆角档位/背景图/双 Logo） |
-| D8 第一款种子艺术皮肤 | B（染色）形态，作为纯 HTML/CSS/JS + kit 的独立第三方皮肤示例（`examples/skins/tint`），验证 kit 的上传/会话/接口/多语言能力而非纯前端取色 |
+| D8 第一款种子艺术皮肤 | B（染色）形态，作为纯 HTML/CSS/JS + kit 的独立官方皮肤包（`web/official-skins/tint`，按需安装、不预置），验证 kit 的上传/会话/接口/多语言能力而非纯前端取色 |
 
 ## 9. 实施分期
 
 1. **Phase 0 — 修补**：`mode` 后端放行校验 + 前端访客兜底、服务端内联 `custom_css` 与初始 dark class 消除首屏闪烁、`accent_color` / `ambient_color` 字段、文档失链与失效变量说明清理。
 2. **Phase 1 — 多入口三区壳与默认体验**：Vite 双入口（官方壳 `index.html` 与默认皮肤壳 `skins/default/index.html`），官方壳内拆 `SettingsLayout`（`/settings/*`）与 `AdminLayout`（`/admin/*`）和独立认证页；默认皮肤壳实现纸与裱框风格的 `home`/`gallery`/`upload`/`image` 并接入 `albums`/`tags`；路由 302 迁移与 OAuth/登录跳转更新。默认皮肤直接通过 kit loader 调 `PicFastKit`，kit 脚本随后端就绪即可工作。
 3. **Phase 2 — 皮肤运行时**：Go 皮肤注册/兼容协商/目录扫描/静态资源服务/HTML 壳注入（base/boot/kit/OG）/路由分发与逐级回落、`/_skin-kit/v1.js`、后台 `/admin/skins` 管理接口（列表、启用、预览、zip 安装、删除）、后台 `/admin/appearance` 页面。
-4. **Phase 3 — 种子与生态**：`examples/skins/tint` 纯前端种子皮肤（染色方向），皮肤开发文档（`docs/skins.md`，含 CSP/安全/打包/dev 说明）与 i18n 中英双语同步。
+4. **Phase 3 — 种子与生态**：官方可选皮肤包（含染色 `tint` 等，放在 `web/official-skins/`，构建成 zip 提供下载/快速安装、不预置），皮肤开发文档（`docs/skins.md`，含 CSP/安全/打包/dev 说明）与 i18n 中英双语同步。

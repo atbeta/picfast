@@ -1,0 +1,16 @@
+id: lumen
+name: 观片台 Lumen
+description: Ultra-refined optical light-table interface with reticle framing, mono readouts, command palette and HUD lightbox.
+version: 1.1.0
+author: PicFast
+min_skin_api: 1
+max_skin_api: 1
+entry: index.html
+routes:
+  - home
+  - gallery
+  - upload
+  - albums
+  - tags
+  - image
+preview: preview.jpg

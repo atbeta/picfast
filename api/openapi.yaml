@@ -1759,6 +1759,44 @@ paths:
         "400":
           description: Invalid skin archive or manifest
 
+  /admin/skins/install-official:
+    post:
+      tags: [admin]
+      summary: Install an official skin package from bundled zip into skins_dir
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: string
+      responses:
+        "200":
+          description: OK
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /official-skins/{filename}:
+    get:
+      tags: [admin]
+      summary: Download an official skin zip or its preview image
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Zip archive or preview image
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/skins/{id}:
     delete:
       tags: [admin]

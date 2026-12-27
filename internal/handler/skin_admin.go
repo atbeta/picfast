@@ -30,12 +30,41 @@ func (h *SkinAdminHandler) activeSkin() string {
 	return id
 }
 
-func (h *SkinAdminHandler) List(w http.ResponseWriter, r *http.Request) {
-	Success(w, map[string]any{
+func (h *SkinAdminHandler) listPayload() map[string]any {
+	return map[string]any{
 		"items":       h.runtime.ListSkins(),
+		"official":    h.runtime.OfficialPackages(),
 		"active_skin": h.activeSkin(),
 		"skin_api":    skin.CurrentAPIVersion,
+	}
+}
+
+func (h *SkinAdminHandler) List(w http.ResponseWriter, r *http.Request) {
+	Success(w, h.listPayload())
+}
+
+func (h *SkinAdminHandler) InstallOfficial(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !skin.IDPattern.MatchString(req.ID) || req.ID == skin.DefaultSkinID {
+		Fail(w, http.StatusBadRequest, "invalid official skin id")
+		return
+	}
+	zipPath := h.runtime.officialZipPath(req.ID)
+	if zipPath == "" {
+		Fail(w, http.StatusNotFound, "official skin package not found")
+		return
+	}
+	m, err := skin.InstallZip(zipPath, h.runtime.skinsDir)
+	if err != nil {
+		Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeAuditLog(h.settings.queries, r, "admin.skin.install_official", "skin", m.ID, m.Name, map[string]any{
+		"version": m.Version,
 	})
+	Success(w, h.listPayload())
 }
 
 func (h *SkinAdminHandler) Activate(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +96,7 @@ func (h *SkinAdminHandler) Activate(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	Success(w, map[string]any{"active_skin": id, "skins": h.runtime.ListSkins()})
+	Success(w, h.listPayload())
 }
 
 func (h *SkinAdminHandler) Install(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +127,7 @@ func (h *SkinAdminHandler) Install(w http.ResponseWriter, r *http.Request) {
 	}
 	tmp.Close()
 
-	m, err := skin.InstallZip(tmpPath, h.runtime.skinsDir, h.runtime.bundledSkinIDs()...)
+	m, err := skin.InstallZip(tmpPath, h.runtime.skinsDir)
 	if err != nil {
 		Fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -106,12 +135,12 @@ func (h *SkinAdminHandler) Install(w http.ResponseWriter, r *http.Request) {
 	writeAuditLog(h.settings.queries, r, "admin.skin.install", "skin", m.ID, m.Name, map[string]any{
 		"version": m.Version,
 	})
-	Success(w, map[string]any{"skin": m, "items": h.runtime.ListSkins()})
+	Success(w, h.listPayload())
 }
 
 func (h *SkinAdminHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if id == "" || h.runtime.isBundledSkin(id) || !skin.IDPattern.MatchString(id) {
+	if id == "" || id == skin.DefaultSkinID || !skin.IDPattern.MatchString(id) {
 		Fail(w, http.StatusBadRequest, "cannot delete this skin")
 		return
 	}
@@ -149,8 +178,5 @@ func (h *SkinAdminHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	writeAuditLog(h.settings.queries, r, "admin.skin.delete", "skin", id, id, map[string]any{
 		"reset_to_default": wasActive,
 	})
-	Success(w, map[string]any{
-		"items":       h.runtime.ListSkins(),
-		"active_skin": h.activeSkin(),
-	})
+	Success(w, h.listPayload())
 }

@@ -170,6 +170,58 @@ func ListExternalDir(skinsDir string) map[string]*Manifest {
 	return out
 }
 
+// InspectZipManifest reads skin.yaml from a zip archive without extracting files.
+func InspectZipManifest(zipPath string) (*Manifest, error) {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+
+	var candidate *zip.File
+	for _, f := range zr.File {
+		clean, err := cleanZipEntryName(f.Name)
+		if err != nil || !f.Mode().IsRegular() {
+			continue
+		}
+		norm := filepath.ToSlash(clean)
+		if norm == "skin.yaml" {
+			candidate = f
+			break
+		}
+		parts := strings.Split(norm, "/")
+		if len(parts) == 2 && parts[1] == "skin.yaml" {
+			if candidate != nil {
+				return nil, fmt.Errorf("multiple skin.yaml candidates in zip")
+			}
+			candidate = f
+		}
+	}
+	if candidate == nil {
+		return nil, fmt.Errorf("skin.yaml not found in zip")
+	}
+	if candidate.UncompressedSize64 > maxManifestBytes {
+		return nil, fmt.Errorf("skin.yaml too large")
+	}
+	rc, err := candidate.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	raw, err := io.ReadAll(io.LimitReader(rc, maxManifestBytes+1))
+	if err != nil || len(raw) > maxManifestBytes {
+		return nil, fmt.Errorf("failed to read skin.yaml")
+	}
+	var m Manifest
+	if err := yaml.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
 func cleanZipEntryName(name string) (string, error) {
 	if name == "" || strings.Contains(name, "\\") || strings.HasPrefix(name, "/") {
 		return "", fmt.Errorf("invalid zip entry path %q", name)
@@ -189,7 +241,7 @@ func cleanZipEntryName(name string) (string, error) {
 // InstallZip safely extracts an uploaded skin zip into a temp dir inside skinsDir,
 // validates its manifest, and atomically swaps it into <skinsDir>/<id>.
 // It refuses to touch the built-in default skin (which lives outside skinsDir anyway).
-func InstallZip(zipPath, skinsDir string, protectedIDs ...string) (*Manifest, error) {
+func InstallZip(zipPath, skinsDir string) (*Manifest, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return nil, fmt.Errorf("invalid zip archive: %w", err)
@@ -284,11 +336,6 @@ func InstallZip(zipPath, skinsDir string, protectedIDs ...string) (*Manifest, er
 	}
 	if m.ID == DefaultSkinID {
 		return nil, fmt.Errorf("cannot overwrite the built-in default skin")
-	}
-	for _, pid := range protectedIDs {
-		if m.ID == pid {
-			return nil, fmt.Errorf("cannot overwrite bundled skin %q", m.ID)
-		}
 	}
 
 	dest := filepath.Join(skinsDir, m.ID)

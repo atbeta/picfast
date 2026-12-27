@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadingState } from '@/components/page-states'
 import { extractErrorMessage } from '@/lib/error-handler'
 import { getAdminSettings, updateAdminSettings } from '@/lib/admin-api'
-import { listSkins, activateSkin, installSkinZip, deleteSkin, type SkinInfo } from '@/lib/skin-api'
+import { listSkins, activateSkin, installSkinZip, installOfficialSkin, deleteSkin, type SkinInfo } from '@/lib/skin-api'
 import type { ThemeMode } from '@/lib/theme-config'
 
 export function AdminAppearancePage() {
@@ -19,6 +19,7 @@ export function AdminAppearancePage() {
   const qc = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [installing, setInstalling] = useState(false)
+  const [installingOfficialId, setInstallingOfficialId] = useState<string | null>(null)
   const [busySkinId, setBusySkinId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SkinInfo | null>(null)
   const [mode, setMode] = useState<ThemeMode | ''>('')
@@ -89,6 +90,19 @@ export function AdminAppearancePage() {
       toast.error(extractErrorMessage(err, t('skin.uninstallFailed')))
     } finally {
       setBusySkinId(null)
+    }
+  }
+
+  const handleInstallOfficial = async (id: string) => {
+    setInstallingOfficialId(id)
+    try {
+      await installOfficialSkin(id)
+      toast.success(t('skin.officialInstallSuccess'))
+      await invalidateTheme()
+    } catch (err) {
+      toast.error(extractErrorMessage(err, t('skin.officialInstallFailed')))
+    } finally {
+      setInstallingOfficialId(null)
     }
   }
 
@@ -261,6 +275,75 @@ export function AdminAppearancePage() {
           </div>
         </div>
       </section>
+
+      {skinsData && (skinsData.official?.length ?? 0) > 0 && (
+        <section className="rounded-2xl border border-border/50 bg-card p-5 shadow-sm space-y-5 sm:p-6">
+          <div>
+            <h2 className="text-base font-semibold">{t('skin.officialSection')}</h2>
+            <p className="mt-1 text-xs text-muted-foreground">{t('skin.officialSectionDesc')}</p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {(skinsData.official ?? []).map((o) => (
+              <div key={o.id} className="flex flex-col justify-between rounded-xl border border-border/60 bg-background/60 p-4">
+                <div className="space-y-2">
+                  {o.preview_url && (
+                    <div className="mb-3 overflow-hidden rounded-lg border border-border/50 bg-muted/30">
+                      <img src={o.preview_url} alt={o.name} loading="lazy" className="aspect-[8/5] w-full object-cover object-top" />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold">{o.name}</span>
+                    <span className="text-xs text-muted-foreground">v{o.version}</span>
+                    {o.installed && (
+                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                        {o.update_available ? t('skin.updateTo', { version: o.version }) : t('skin.installedBadge')}
+                      </span>
+                    )}
+                  </div>
+                  {o.description && <p className="text-xs leading-5 text-muted-foreground">{o.description}</p>}
+                  {!o.compatible && (
+                    <p className="flex items-start gap-1.5 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                      {o.incompatible_reason || t('skin.incompatibleBadge')}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
+                    <span>{t('skin.routesLabel')}:</span>
+                    {o.routes.map((r) => (
+                      <span key={r} className="rounded bg-muted px-1.5 py-0.5">{routeLabels[r] || r}</span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {!o.installed ? (
+                    <Button size="sm" disabled={installingOfficialId === o.id || !o.compatible} onClick={() => void handleInstallOfficial(o.id)}>
+                      {installingOfficialId === o.id ? t('skin.installing') : t('skin.quickInstall')}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant={o.update_available ? 'default' : 'outline'}
+                      disabled={installingOfficialId === o.id || !o.compatible}
+                      onClick={() => void handleInstallOfficial(o.id)}
+                    >
+                      {installingOfficialId === o.id
+                        ? t('skin.installing')
+                        : o.update_available
+                          ? t('skin.updateTo', { version: o.version })
+                          : t('skin.reinstall')}
+                    </Button>
+                  )}
+                  <a href={o.download_url} download={`picfast-skin-${o.id}.zip`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                    {t('skin.downloadZip')}
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="rounded-2xl border border-border/50 bg-card p-5 shadow-sm space-y-5 sm:p-6">
         <div className="flex items-center gap-2">

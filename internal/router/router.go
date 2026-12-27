@@ -554,6 +554,7 @@ func New(
 			r.Get("/skins", skinAdminHandler.List)
 			r.Put("/skins/active", skinAdminHandler.Activate)
 			r.Post("/skins/install", skinAdminHandler.Install)
+			r.Post("/skins/install-official", skinAdminHandler.InstallOfficial)
 			r.Delete("/skins/{id}", skinAdminHandler.Delete)
 			r.Get("/audit-logs", adminAuditHandler.List)
 			r.Get("/observability/summary", adminObservabilityHandler.Summary)
@@ -595,6 +596,8 @@ func New(
 	r.Head("/_skin-kit/v1.js", skinRuntime.ServeKit)
 	r.Get("/skins/*", skinRuntime.ServeAsset)
 	r.Head("/skins/*", skinRuntime.ServeAsset)
+	r.Get("/official-skins/*", skinRuntime.ServeOfficialFile)
+	r.Head("/official-skins/*", skinRuntime.ServeOfficialFile)
 
 	// SPA frontend and skin page dispatch — must be last so API routes take priority
 	if spaHandler != nil {

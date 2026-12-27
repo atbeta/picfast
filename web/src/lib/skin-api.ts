@@ -18,8 +18,25 @@ export interface SkinInfo {
   preview_url?: string
 }
 
+export interface OfficialSkinPackage {
+  id: string
+  name: string
+  description: string
+  version: string
+  author?: string
+  routes: string[]
+  compatible: boolean
+  incompatible_reason?: string
+  preview_url?: string
+  download_url: string
+  installed: boolean
+  installed_version?: string
+  update_available: boolean
+}
+
 export interface SkinListResponse {
   items: SkinInfo[]
+  official: OfficialSkinPackage[]
   active_skin: string
   skin_api: number
 }
@@ -29,16 +46,23 @@ export async function listSkins(): Promise<SkinListResponse> {
   return res.data.data
 }
 
-export async function activateSkin(skin: string): Promise<{ active_skin: string; skins: SkinInfo[] }> {
-  const res = await api.put<ApiResponse<{ active_skin: string; skins: SkinInfo[] }>>('/admin/skins/active', { skin })
+export async function activateSkin(skin: string): Promise<SkinListResponse> {
+  const res = await api.put<ApiResponse<SkinListResponse>>('/admin/skins/active', { skin })
   return res.data.data
 }
 
-export async function installSkinZip(file: File): Promise<{ skin: SkinInfo; items: SkinInfo[] }> {
+export async function installSkinZip(file: File): Promise<SkinListResponse> {
   const form = new FormData()
   form.append('file', file)
-  const res = await api.post<ApiResponse<{ skin: SkinInfo; items: SkinInfo[] }>>('/admin/skins/install', form, {
+  const res = await api.post<ApiResponse<SkinListResponse>>('/admin/skins/install', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 180000,
+  })
+  return res.data.data
+}
+
+export async function installOfficialSkin(id: string): Promise<SkinListResponse> {
+  const res = await api.post<ApiResponse<SkinListResponse>>('/admin/skins/install-official', { id }, {
     timeout: 180000,
   })
   return res.data.data

@@ -53,12 +53,14 @@ preview: preview.jpg   # 可选，必须是皮肤目录下的单个文件名
 
 ## 3. 安装、切换与救命开关
 
-- **随构建内置的精选皮肤**：除 `default` 外，前端构建产物 `<webDir>/skins/<id>/` 下含 `skin.yaml` 的目录也会作为**内置精选皮肤**直接出现在后台列表里（`builtin: true`，显示“内置”标识），无需 zip 安装即可启用，不可被卸载或同名 zip 覆盖。仓库中的纯 HTML/CSS/JS 精选皮肤放在 `web/public/skins/<id>/`，由 Vite 自动复制进 `dist/skins/<id>/`。
+- **常驻内置的只有 `default`**：`default`（纸与裱框，正统高级）随前端构建产物位于 `<webDir>/skins/default/`，永远存在、不可删除、不可被 zip 覆盖，是所有皮肤的最终回落兜底。除此之外**没有任何预置的其他皮肤**。
+- **官方可选皮肤包（下载或快速安装）**：官方另外维护的精选皮肤（源码在 `web/official-skins/`，如 `pop` 气泡、`muse` 缪斯、`lumen` 观片台、`tint` 染色）在 `pnpm build` 时被打包成 zip 放在 `<webDir>/official-skins/<id>.zip`（预览图为 `<id>.jpg` 或 `<id>.svg`），作为**官方皮肤包**展示在后台“外观与皮肤”页的独立区域。站长可以直接**下载 zip**（`GET /official-skins/<id>.zip`），或点击**快速安装**（`POST /api/v1/admin/skins/install-official` 传 `{"id": "<id>"}`，服务端走与第三方 zip 完全相同的安装逻辑把 zip 安装进 `skins_dir`）。
 - **后台 zip 安装**：站长进入 `/admin` → **外观与皮肤**（`/admin/appearance`）→ 选择 zip 上传。外观卡片可直接打开“预览首页”或“预览图库”新窗口（未启用皮肤通过 `?preview_skin=<id>` 预览，仅管理员有效）。
 - **服务器目录安装**：把皮肤文件夹放到 `skins_dir`（默认 `./data/skins`，环境变量 `PICFAST_SERVER_SKINS_DIR` 可改）下，刷新后台页面即可看到。
 - **预览未启用皮肤**：管理员访问 `/?preview_skin=<id>` 可以预览任意已安装皮肤而不影响访客。
 - **恢复默认（救命开关）**：`/admin/appearance` 点击“恢复默认皮肤”，或直接访问始终官方渲染的 `/admin/appearance`。即使第三方皮肤出问题，后台与设置页也永远可达。卸载正在使用的皮肤会自动切回 `default`。
 - 内置 `default` 皮肤位于构建产物 `<webDir>/skins/default/`，**不可被 zip 覆盖、不可删除、不可卸载**。
+- **官方与第三方同等待遇**：官方可选皮肤一旦通过快速安装或 zip 安装进入 `skins_dir`，`builtin` 为 `false`，与第三方皮肤一样可卸载、可被后续上传的 zip 覆盖更新；卸载正在使用的皮肤会自动切回 `default`，而官方包仍在“官方皮肤包”区域可随时重新安装。
 
 ### zip 安全限制（服务端强制）
 
@@ -158,10 +160,10 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
 ## 8. 开发工作流与参考实现
 
 1. **参考实现**：官方默认皮肤源码在 `web/skins/default/`（React + Vite 多入口构建，运行数据层同样调用 `window.PicFastKit` 的上传/复制/会话/接口能力，证明 kit 能承载复杂界面）。第三方用纯 HTML/JS 或自带框架均可。
-2. **种子艺术皮肤**：仓库 `examples/skins/tint`（染色）是纯 HTML/CSS/JS、零构建、双语（`pf.messages`）的完整示例，实现了 `home` 和 `gallery` 两个路由，其余路由演示自动回落默认皮肤。
-   - 本地打包测试 zip：
+2. **官方可选皮肤包源码**：仓库 `web/official-skins/` 下有 `pop`（气泡）、`muse`（缪斯）、`lumen`（观片台）、`tint`（染色）四套纯 HTML/CSS/JS 皮肤源码，构建时由 `web/scripts/pack-official-skins.mjs` 打包成 zip 分发到 `dist/official-skins/`，站长按需下载或快速安装。`pop`、`muse`、`lumen` 均完整实现全部 6 个皮肤路由（成员区浏览相册、标签、上传与图片详情不会切换回默认皮肤）；`tint` 有意只实现 `home` 和 `gallery` 两个路由，作为“部分路由自动回落默认皮肤”的演示示例。
+   - 本地单独打包测试 zip（zip 根目录直接放 `skin.yaml`）：
      ```sh
-     cd examples/skins/tint && zip -r /tmp/tint-skin.zip . && cd -
+     cd web/official-skins/tint && zip -r /tmp/tint-skin.zip . && cd -
      ```
    - 然后在 `/admin/appearance` 上传该 zip 并启用或预览。
 3. **快速迭代**：开发时将皮肤文件夹软链或复制到 `PICFAST_SERVER_SKINS_DIR` 下的目录，修改后直接刷新浏览器页面即可（HTML 壳 `no-store`，静态资源 `no-cache`）。

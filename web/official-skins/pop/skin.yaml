@@ -1,0 +1,16 @@
+id: pop
+name: 气泡 Pop
+description: Playful sticker-pop aesthetic with candy pastels, bold ink outlines and confetti uploads.
+version: 1.1.0
+author: PicFast
+min_skin_api: 1
+max_skin_api: 1
+entry: index.html
+routes:
+  - home
+  - gallery
+  - upload
+  - albums
+  - tags
+  - image
+preview: preview.jpg

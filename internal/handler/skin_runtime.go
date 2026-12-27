@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -42,52 +43,16 @@ func NewSkinRuntime(cfg *config.Config, db *sqlc.Queries, webDir string, fallbac
 }
 
 func (s *SkinRuntime) skinDir(id string) string {
-	if s.webDir == "" {
-		if id == "" || id == skin.DefaultSkinID {
-			return ""
-		}
-		if !skin.IDPattern.MatchString(id) {
-			return ""
-		}
-		return filepath.Join(s.skinsDir, id)
-	}
 	if id == "" || id == skin.DefaultSkinID {
+		if s.webDir == "" {
+			return ""
+		}
 		return filepath.Join(s.webDir, "skins", skin.DefaultSkinID)
 	}
 	if !skin.IDPattern.MatchString(id) {
 		return ""
 	}
-	bundled := filepath.Join(s.webDir, "skins", id)
-	if info, err := os.Stat(filepath.Join(bundled, "skin.yaml")); err == nil && info.Mode().IsRegular() {
-		return bundled
-	}
 	return filepath.Join(s.skinsDir, id)
-}
-
-func (s *SkinRuntime) isBundledSkin(id string) bool {
-	if s.webDir == "" || !skin.IDPattern.MatchString(id) {
-		return false
-	}
-	info, err := os.Stat(filepath.Join(s.webDir, "skins", id, "skin.yaml"))
-	return err == nil && info.Mode().IsRegular()
-}
-
-func (s *SkinRuntime) bundledSkinIDs() []string {
-	ids := []string{skin.DefaultSkinID}
-	if s.webDir == "" {
-		return ids
-	}
-	entries, err := os.ReadDir(filepath.Join(s.webDir, "skins"))
-	if err != nil {
-		return ids
-	}
-	for _, e := range entries {
-		if e.IsDir() && e.Name() != skin.DefaultSkinID && s.isBundledSkin(e.Name()) {
-			ids = append(ids, e.Name())
-		}
-	}
-	slices.Sort(ids[1:])
-	return ids
 }
 
 func (s *SkinRuntime) loadManifest(id string) *skin.Manifest {
@@ -102,8 +67,83 @@ func (s *SkinRuntime) loadManifest(id string) *skin.Manifest {
 	if err != nil {
 		return nil
 	}
-	m.Builtin = s.isBundledSkin(m.ID)
+	m.Builtin = (m.ID == skin.DefaultSkinID)
 	return m
+}
+
+func (s *SkinRuntime) officialDir() string {
+	if s.webDir == "" {
+		return ""
+	}
+	return filepath.Join(s.webDir, "official-skins")
+}
+
+func (s *SkinRuntime) officialZipPath(id string) string {
+	dir := s.officialDir()
+	if dir == "" || !skin.IDPattern.MatchString(id) || id == skin.DefaultSkinID {
+		return ""
+	}
+	p := filepath.Join(dir, id+".zip")
+	if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return p
+}
+
+func (s *SkinRuntime) OfficialPackages() []map[string]any {
+	dir := s.officialDir()
+	out := make([]map[string]any, 0, 4)
+	if dir == "" {
+		return out
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".zip") {
+			continue
+		}
+		id := strings.TrimSuffix(e.Name(), ".zip")
+		if id == skin.DefaultSkinID || !skin.IDPattern.MatchString(id) {
+			continue
+		}
+		m, err := skin.InspectZipManifest(filepath.Join(dir, e.Name()))
+		if err != nil || m.ID != id {
+			continue
+		}
+		compatible, reason := m.Compatible()
+		item := map[string]any{
+			"id":                  m.ID,
+			"name":                m.Name,
+			"description":         m.Description,
+			"version":             m.Version,
+			"author":              m.Author,
+			"routes":              m.Routes,
+			"compatible":          compatible,
+			"incompatible_reason": reason,
+			"download_url":        "/official-skins/" + m.ID + ".zip",
+			"installed":           false,
+			"update_available":    false,
+		}
+		if m.Preview != "" {
+			ext := strings.ToLower(filepath.Ext(m.Preview))
+			previewFile := filepath.Join(dir, m.ID+ext)
+			if info, err := os.Stat(previewFile); err == nil && info.Mode().IsRegular() {
+				item["preview_url"] = "/official-skins/" + m.ID + ext
+			}
+		}
+		if inst := s.loadManifest(m.ID); inst != nil {
+			item["installed"] = true
+			item["installed_version"] = inst.Version
+			item["update_available"] = inst.Version != m.Version
+		}
+		out = append(out, item)
+	}
+	slices.SortFunc(out, func(a, b map[string]any) int {
+		return strings.Compare(a["id"].(string), b["id"].(string))
+	})
+	return out
 }
 
 func (s *SkinRuntime) activeSkinID(r *http.Request) string {
@@ -202,11 +242,8 @@ func (s *SkinRuntime) ListSkins() []map[string]any {
 		activeID = skin.DefaultSkinID
 	}
 
-	for _, id := range s.bundledSkinIDs() {
-		m := s.loadManifest(id)
-		if m != nil {
-			add(m, activeID == m.ID)
-		}
+	if def := s.loadManifest(skin.DefaultSkinID); def != nil {
+		add(def, activeID == skin.DefaultSkinID)
 	}
 	external := skin.ListExternalDir(s.skinsDir)
 	ids := make([]string, 0, len(external))
@@ -282,6 +319,44 @@ func (s *SkinRuntime) ServeKit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, "v1.js", time.Time{}, bytes.NewReader(skin.KitV1JS))
+}
+
+var officialFilePattern = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,63})\.(zip|jpg|jpeg|png|webp|svg)$`)
+
+func (s *SkinRuntime) ServeOfficialFile(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/official-skins/")
+	matches := officialFilePattern.FindStringSubmatch(rest)
+	if matches == nil {
+		http.NotFound(w, r)
+		return
+	}
+	dir := s.officialDir()
+	if dir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	full := filepath.Join(dir, matches[1]+"."+matches[2])
+	info, err := os.Lstat(full)
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-cache")
+	switch matches[2] {
+	case "zip":
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, matches[1]))
+	case "svg":
+		w.Header().Set("Content-Type", "image/svg+xml")
+	case "png":
+		w.Header().Set("Content-Type", "image/png")
+	case "webp":
+		w.Header().Set("Content-Type", "image/webp")
+	default:
+		w.Header().Set("Content-Type", "image/jpeg")
+	}
+	http.ServeFile(w, r, full)
 }
 
 func (s *SkinRuntime) ServeAsset(w http.ResponseWriter, r *http.Request) {

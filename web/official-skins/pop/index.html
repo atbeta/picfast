@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>气泡 Pop</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="pop-bg-blobs" aria-hidden="true">
+      <span class="blob b1"></span>
+      <span class="blob b2"></span>
+      <span class="blob b3"></span>
+    </div>
+    <header class="pop-top">
+      <a href="/" class="pop-brand" id="brand">PicFast</a>
+      <nav class="pop-nav" id="nav"></nav>
+      <div class="pop-tools">
+        <button type="button" class="tool-pill" id="langBtn">中</button>
+        <button type="button" class="tool-pill" id="themeBtn">◐</button>
+      </div>
+    </header>
+    <main id="app" class="pop-main">
+      <div class="pop-loading">Loading…</div>
+    </main>
+    <div id="modalRoot"></div>
+    <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
+    <div id="toastRoot" class="toast-root"></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>

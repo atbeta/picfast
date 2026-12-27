@@ -1,0 +1,1056 @@
+(function () {
+  'use strict';
+
+  var pf = window.PicFastKit;
+  if (!pf) return;
+
+  var dict = {
+    'zh-CN': {
+      navHome: '玩图首页',
+      navGallery: '我的贴纸墙',
+      navAlbums: '相册',
+      navTags: '标签',
+      navSettings: '设置',
+      navLogin: '登录',
+      badge: '免登录也能玩 ✦',
+      titleA: '把图片变成',
+      titleB: '亮晶晶贴纸',
+      lead: '拖进来、粘贴进来，或者点一下挑几张。3 路并发嗖嗖传完，一键复制就能发给朋友。',
+      dropTitle: '图片丢这里！',
+      dropSub: '点击选图 / 拖拽 / Ctrl+V 粘贴',
+      browse: '挑几张图片',
+      galleryTitle: '我的贴纸墙',
+      galleryLead: '点卡片看大图，悬停一秒复制链接。',
+      searchPh: '搜一搜文件名…',
+      allAlbums: '全部',
+      uploadHere: '传新图',
+      copy: '复制链接',
+      copied: '复制成功啦！',
+      copyAll: '复制全部链接',
+      again: '再传一组',
+      sizeErr: '图片太大啦，超过大小限制了',
+      uploadErr: '呜呜，上传失败了',
+      resultsTitle: '新鲜出炉！',
+      empty: '墙上空空如也，快把第一张贴纸贴上来！',
+      needLoginTitle: '这面贴纸墙是你的私人地盘',
+      needLoginSub: '登录后就能看到自己的图库、相册和上传记录啦。',
+      goLogin: '去登录',
+      selected: '已选 {n} 张',
+      copySel: '复制所选链接',
+      clearSel: '取消选择',
+      close: '关闭',
+      confirmDel: '确定把这张贴纸拿掉吗？',
+      del: '删除',
+      albumsTitle: '相册收纳盒',
+      albumsSub: '把贴纸分门别类收进彩色小盒子。',
+      newAlbum: '+ 新建相册',
+      albumNamePh: '给相册起个名字',
+      albumIntroPh: '写一句简介（可以不写）',
+      createBtn: '创建',
+      editBtn: '改名',
+      saveBtn: '保存',
+      cancelBtn: '取消',
+      backAlbums: '← 返回相册',
+      uploadToAlbum: '传图进这里',
+      imageCount: '{n} 张贴纸',
+      confirmDelAlbum: '确定删除这个相册吗？',
+      tagsTitle: '标签收集册',
+      newTagPh: '输入新标签名',
+      addTag: '贴标签',
+      tagEmpty: '还没有标签，先贴一个吧！',
+      tagHint: '点一个标签看贴有它的贴纸',
+      uploadPageTitle: '传图派对',
+      permPublic: '公开',
+      permPrivate: '私有',
+      noAlbumOpt: '不放进相册',
+      resultsLabel: '传好的贴纸',
+      backGallery: '回贴纸墙',
+      detailNotFound: '这张图片不存在或没有权限查看',
+    },
+    'en-US': {
+      navHome: 'Playground',
+      navGallery: 'My Sticker Wall',
+      navAlbums: 'Albums',
+      navTags: 'Tags',
+      navSettings: 'Settings',
+      navLogin: 'Sign in',
+      badge: 'No sign-up needed ✦',
+      titleA: 'Turn pixels into',
+      titleB: 'shiny stickers',
+      lead: 'Drop them, paste them or click to pick. 3 parallel uploads and one-click links to share anywhere.',
+      dropTitle: 'Drop images right here!',
+      dropSub: 'Click to pick / drag & drop / Ctrl+V paste',
+      browse: 'Pick images',
+      galleryTitle: 'My Sticker Wall',
+      galleryLead: 'Click a card for a closer look, hover to copy its link in one tap.',
+      searchPh: 'Search filenames…',
+      allAlbums: 'All',
+      uploadHere: 'Add stickers',
+      copy: 'Copy link',
+      copied: 'Copied! Nice!',
+      copyAll: 'Copy all links',
+      again: 'Upload more',
+      sizeErr: 'Oops — that file is over the size limit.',
+      uploadErr: 'Upload failed. Give it another try!',
+      resultsTitle: 'Fresh from the press!',
+      empty: 'No stickers on the wall yet — paste your first one!',
+      needLoginTitle: 'This sticker wall belongs to you',
+      needLoginSub: 'Sign in to see your own library, albums and uploads.',
+      goLogin: 'Sign in',
+      selected: '{n} selected',
+      copySel: 'Copy selected',
+      clearSel: 'Clear selection',
+      close: 'Close',
+      confirmDel: 'Remove this sticker for good?',
+      del: 'Delete',
+      albumsTitle: 'Album Boxes',
+      albumsSub: 'Sort your stickers into colorful little boxes.',
+      newAlbum: '+ New album',
+      albumNamePh: 'Album name',
+      albumIntroPh: 'A short intro (optional)',
+      createBtn: 'Create',
+      editBtn: 'Rename',
+      saveBtn: 'Save',
+      cancelBtn: 'Cancel',
+      backAlbums: '← Back to albums',
+      uploadToAlbum: 'Upload here',
+      imageCount: '{n} stickers',
+      confirmDelAlbum: 'Delete this album?',
+      tagsTitle: 'Tag Book',
+      newTagPh: 'New tag name',
+      addTag: 'Add tag',
+      tagEmpty: 'No tags yet — create your first one!',
+      tagHint: 'Pick a tag to see its stickers',
+      uploadPageTitle: 'Upload Party',
+      permPublic: 'Public',
+      permPrivate: 'Private',
+      noAlbumOpt: 'No album',
+      resultsLabel: 'Uploaded stickers',
+      backGallery: 'Back to wall',
+      detailNotFound: 'Image not found or access denied',
+    },
+  };
+
+  var t = pf.messages(dict);
+  var state = {
+    route: pf.boot.route || 'home',
+    user: null,
+    format: 'url',
+    images: [],
+    albums: [],
+    albumId: 0,
+    keyword: '',
+    selected: {},
+    selectedCount: 0,
+    guestResults: [],
+    uploadingPlaceholders: [],
+    homeHost: null,
+  };
+
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.indexOf('on') === 0) el.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+    });
+    (kids || []).forEach(function (c) {
+      if (c == null || c === false) return;
+      el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return el;
+  }
+
+  function tr(key, n) {
+    return t(key).replace('{n}', String(n == null ? '' : n));
+  }
+
+  function toast(msg) {
+    var box = document.getElementById('toastRoot');
+    var node = h('div', { class: 'toast-pop', text: msg });
+    box.appendChild(node);
+    setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 2400);
+  }
+
+  var confettiColors = ['#ff8fb1', '#ffd84d', '#8ef0c6', '#8fd3ff', '#c8b6ff', '#ff6b6b'];
+  function confetti() {
+    var layer = document.getElementById('confettiLayer');
+    for (var i = 0; i < 44; i++) {
+      var p = h('span', { class: 'confetti-piece' });
+      var size = 8 + Math.random() * 8;
+      p.style.left = (Math.random() * 100) + 'vw';
+      p.style.width = size + 'px';
+      p.style.height = (size * (Math.random() > 0.5 ? 0.5 : 1)) + 'px';
+      p.style.background = confettiColors[i % confettiColors.length];
+      p.style.animationDelay = (Math.random() * 0.25) + 's';
+      layer.appendChild(p);
+    }
+    setTimeout(function () { layer.innerHTML = ''; }, 2300);
+  }
+
+  function buildNav() {
+    var nav = document.getElementById('nav');
+    nav.innerHTML = '';
+    nav.appendChild(h('a', { href: '/', text: t('navHome'), class: state.route === 'home' ? 'active' : '' }));
+    nav.appendChild(h('a', { href: '/gallery', text: t('navGallery'), class: state.route === 'gallery' ? 'active' : '' }));
+    nav.appendChild(h('a', { href: '/albums', text: t('navAlbums'), class: state.route === 'albums' ? 'active' : '' }));
+    nav.appendChild(h('a', { href: '/tags', text: t('navTags'), class: state.route === 'tags' ? 'active' : '' }));
+    if (state.user) {
+      nav.appendChild(h('a', { href: '/settings/account', text: t('navSettings') }));
+    } else {
+      nav.appendChild(h('a', { href: '/login', text: t('navLogin') }));
+    }
+  }
+
+  function updateChrome() {
+    document.getElementById('brand').textContent = (pf.boot.app_name || 'PicFast');
+    document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
+    document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? '☀' : '☾';
+    buildNav();
+  }
+
+  document.getElementById('langBtn').addEventListener('click', function () {
+    pf.setLocale(pf.locale().toLowerCase().indexOf('zh') === 0 ? 'en-US' : 'zh-CN');
+  });
+  document.getElementById('themeBtn').addEventListener('click', function () {
+    pf.setTheme(pf.theme() === 'dark' ? 'light' : 'dark');
+  });
+  pf.onThemeChange(function () { updateChrome(); });
+  pf.onLocaleChange(function () {
+    updateChrome();
+    dispatchRoute();
+  });
+
+  // Global upload helper with per-batch mapping
+  function runUpload(files, opts, hooks) {
+    var limit = (pf.boot && pf.boot.guest_capacity_bytes) || 0;
+    opts = opts || {};
+    if (limit > 0 && state.route === 'home') {
+      for (var i = 0; i < files.length; i++) {
+        if (files[i].size > limit) {
+          files[i]._rejected = true;
+        }
+      }
+    }
+    var map = new Map();
+    var validFiles = [];
+    files.forEach(function (f) {
+      if (f._rejected) {
+        hooks.onError(f, t('sizeErr'));
+      } else {
+        validFiles.push(f);
+      }
+    });
+    if (!validFiles.length) return;
+    validFiles.forEach(function (f, idx) { map.set(idx + 1, f); });
+
+    pf.upload(validFiles, {
+      concurrency: 3,
+      retries: 1,
+      strategyId: opts.strategyId,
+      albumId: opts.albumId,
+      permission: opts.permission,
+      onProgress: function (item, pct) {
+        var f = map.get(item.id);
+        if (f && hooks.onProgress) hooks.onProgress(f, pct);
+      },
+      onFileDone: function (res, item) {
+        var f = map.get(item.id);
+        if (f && hooks.onDone) hooks.onDone(f, res);
+      },
+      onFileError: function (err, item) {
+        var f = map.get(item.id);
+        if (f && hooks.onError) hooks.onError(f, err.message || t('uploadErr'));
+      },
+    });
+  }
+
+  // ---------------- Home ----------------
+
+  function renderHome() {
+    pf.session().then(function (u) {
+      state.user = u;
+      updateChrome();
+    });
+
+    if (pf.boot.allow_guest_upload === false) {
+      location.replace('/login');
+      return;
+    }
+
+    var app = document.getElementById('app');
+    app.innerHTML = '';
+    var resultHost = h('div');
+
+    var input = h('input', { type: 'file', accept: 'image/*', multiple: 'multiple', style: 'display:none' });
+    input.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(input.files || []);
+      if (files.length) startGuest(files);
+      input.value = '';
+    });
+
+    var dz = h('div', { class: 'drop-card' }, [
+      h('div', { class: 'drop-icon', text: '↥' }),
+      h('div', { style: 'font-size:22px;font-weight:900', text: t('dropTitle') }),
+      h('div', { class: 'pop-sub', style: 'margin:6px 0 18px;font-size:14px', text: t('dropSub') }),
+      h('button', { class: 'btn-pop', type: 'button', text: t('browse') }),
+    ]);
+    dz.addEventListener('click', function () { input.click(); });
+    dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('drag'); });
+    dz.addEventListener('dragleave', function () { dz.classList.remove('drag'); });
+    dz.addEventListener('drop', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      dz.classList.remove('drag');
+      var fs = Array.prototype.slice.call(e.dataTransfer.files || []).filter(function (f) { return f.type.indexOf('image/') === 0; });
+      if (fs.length) startGuest(fs);
+    });
+
+    var heroLeft = h('div', null, [
+      h('span', { class: 'sticker', text: t('badge') }),
+      h('h1', { class: 'pop-title' }, [t('titleA'), h('br'), h('span', { class: 'hl', text: t('titleB') })]),
+      h('p', { class: 'pop-sub', text: t('lead') }),
+      h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, [
+        h('a', { href: '/gallery', class: 'btn-pop pink', text: t('navGallery') + ' →' }),
+        h('span', { class: 'sticker alt', style: 'margin:0', text: (pf.boot.guest_capacity_bytes / 1048576).toFixed(0) + ' MB MAX' }),
+      ]),
+    ]);
+
+    app.appendChild(h('div', { class: 'pop-hero' }, [heroLeft, h('div', null, [dz, input])]));
+    app.appendChild(resultHost);
+
+    function startGuest(files) {
+      var rows = files.map(function (f) {
+        return { file: f, url: URL.createObjectURL(f), progress: 0, status: 'uploading', result: null, error: '' };
+      });
+      state.guestResults = state.guestResults.concat(rows);
+      renderGuestResults();
+      runUpload(files, {}, {
+        onProgress: function (f, pct) { updateRow(f, { progress: pct }); },
+        onDone: function (f, res) { updateRow(f, { progress: 100, status: 'done', result: res }); confetti(); },
+        onError: function (f, msg) { updateRow(f, { status: 'error', error: msg }); },
+      });
+
+      function updateRow(file, patch) {
+        state.guestResults.forEach(function (r) {
+          if (r.file === file) Object.keys(patch).forEach(function (k) { r[k] = patch[k]; });
+        });
+        renderGuestResults();
+      }
+    }
+
+    function renderGuestResults() {
+      resultHost.innerHTML = '';
+      if (!state.guestResults.length) return;
+      var wrap = h('div', { style: 'margin-top:40px' });
+      var head = h('div', { class: 'gallery-bar' }, [
+        h('h2', { style: 'margin:0;font-size:24px;font-weight:900', text: t('resultsTitle') + ' (' + state.guestResults.filter(function (r) { return r.status === 'done'; }).length + ')' }),
+        h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, [
+          h('button', {
+            class: 'btn-pop mint', type: 'button', text: t('copyAll'),
+            onclick: function () {
+              var done = state.guestResults.filter(function (r) { return r.status === 'done'; });
+              pf.copyText(done.map(function (r) { return pf.link(r.result, state.format); }).join('\n')).then(function () { toast(t('copied')); });
+            },
+          }),
+          h('button', { class: 'btn-pop secondary', type: 'button', text: t('again'), onclick: function () { state.guestResults = []; renderHome(); } }),
+        ]),
+      ]);
+      wrap.appendChild(head);
+
+      var fmts = h('div', { class: 'fmt-pills', style: 'margin-bottom:18px' }, ['url', 'markdown', 'html', 'bbcode'].map(function (fmt) {
+        return h('button', {
+          class: 'fmt-chip' + (state.format === fmt ? ' active' : ''), type: 'button', text: fmt.toUpperCase(),
+          onclick: function () { state.format = fmt; renderGuestResults(); },
+        });
+      }));
+      wrap.appendChild(fmts);
+
+      var grid = h('div', { class: 'results-grid' });
+      state.guestResults.forEach(function (r) {
+        var imgSrc = r.result ? (r.result.links.url) : r.url;
+        var preview = h('div', { class: 'preview-box' }, [
+          h('img', {
+            src: imgSrc,
+            style: 'filter: blur(' + (r.status === 'done' ? 0 : Math.max(2, (100 - r.progress) * 0.14)) + 'px)',
+          }),
+        ]);
+        var cardKids = [preview, h('div', { style: 'margin-top:12px;font-size:14px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', text: r.file.name })];
+        if (r.status === 'uploading') {
+          cardKids.push(h('div', { class: 'progress-track', style: 'margin-top:12px' }, [h('div', { class: 'progress-fill', style: 'width:' + r.progress + '%' })]));
+          cardKids.push(h('div', { style: 'font-size:12px;color:var(--muted);margin-top:6px', text: r.progress + '%' }));
+        } else if (r.status === 'error') {
+          cardKids.push(h('div', { style: 'font-size:12px;color:#ff6b6b;margin-top:10px', text: r.error || t('uploadErr') }));
+        } else {
+          var inp = h('input', { value: pf.link(r.result, state.format), readonly: 'readonly' });
+          cardKids.push(h('div', { class: 'link-strip' }, [
+            inp,
+            h('button', {
+              class: 'btn-pop', type: 'button', text: t('copy'),
+              onclick: function () {
+                pf.copy(r.result, state.format).then(function () {
+                  inp.value = pf.link(r.result, state.format);
+                  toast(t('copied'));
+                });
+              },
+            }),
+          ]));
+        }
+        grid.appendChild(h('div', { class: 'pop-card' }, cardKids));
+      });
+      wrap.appendChild(grid);
+      resultHost.appendChild(wrap);
+    }
+
+    state._pasteHome = startGuest;
+  }
+
+  // ---------------- Gallery ----------------
+
+  function loadGallery() {
+    pf.session().then(function (u) {
+      state.user = u;
+      updateChrome();
+      var app = document.getElementById('app');
+      app.innerHTML = '';
+      if (!u) {
+        app.appendChild(h('div', { class: 'pop-card', style: 'max-width:520px;margin:60px auto;text-align:center;padding:40px' }, [
+          h('div', { class: 'sticker', text: 'PRIVATE WALL' }),
+          h('h1', { style: 'font-size:30px;font-weight:900;margin:6px 0 12px', text: t('needLoginTitle') }),
+          h('p', { class: 'pop-sub', style: 'margin:0 auto 22px', text: t('needLoginSub') }),
+          h('a', { href: '/login', class: 'btn-pop', text: t('goLogin') }),
+        ]));
+        return;
+      }
+
+      var grid = h('div', { class: 'pop-grid' });
+      var chipsBox = h('div', { class: 'album-chips' });
+      var searchInput = h('input', {
+        placeholder: t('searchPh'), value: state.keyword,
+      });
+      searchInput.style.cssText = 'width:230px;height:40px;border:2.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);padding:0 16px;font-family:inherit;font-weight:700;font-size:13px';
+      searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { state.keyword = searchInput.value.trim(); loadGallery(); }
+      });
+
+      var uploadBtn = h('button', {
+        class: 'btn-pop pink', type: 'button', text: '+ ' + t('uploadHere'),
+        onclick: function () { fileInput.click(); },
+      });
+      var fileInput = h('input', { type: 'file', accept: 'image/*', multiple: 'multiple', style: 'display:none' });
+      fileInput.addEventListener('change', function () {
+        var fs = Array.prototype.slice.call(fileInput.files || []);
+        if (fs.length) galleryUpload(fs);
+        fileInput.value = '';
+      });
+
+      app.appendChild(h('div', { class: 'gallery-bar' }, [
+        h('div', null, [
+          h('span', { class: 'sticker alt', text: 'STICKER COLLECTION' }),
+          h('h1', { class: 'pop-title', style: 'font-size:38px;margin-bottom:6px', text: t('galleryTitle') }),
+          h('p', { class: 'pop-sub', style: 'margin:0', text: t('galleryLead') }),
+        ]),
+        h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, [searchInput, uploadBtn]),
+      ]));
+      app.appendChild(chipsBox);
+      app.appendChild(grid);
+      fileInput.style.display = 'none';
+      app.appendChild(fileInput);
+
+      function renderChips() {
+        chipsBox.innerHTML = '';
+        chipsBox.appendChild(h('button', {
+          class: 'btn-pop ' + (state.albumId === 0 ? 'chip-color-0' : 'secondary'),
+          style: 'padding:7px 15px;font-size:12px',
+          type: 'button',
+          text: t('allAlbums'),
+          onclick: function () { state.albumId = 0; loadGallery(); },
+        }));
+        state.albums.forEach(function (a, i) {
+          chipsBox.appendChild(h('button', {
+            class: 'btn-pop ' + (state.albumId === a.id ? 'chip-color-' + (i % 5) : 'secondary'),
+            style: 'padding:7px 15px;font-size:12px',
+            type: 'button',
+            text: a.name,
+            onclick: function () { state.albumId = a.id; loadGallery(); },
+          }));
+        });
+      }
+
+      pf.api('/albums', { params: { page: 1, page_size: 50 } }).then(function (d) {
+        state.albums = (d && d.items) || [];
+        renderChips();
+      }).catch(function () {});
+
+      pf.api('/images', { params: { page: 1, page_size: 48, album_id: state.albumId || undefined, keyword: state.keyword || undefined } })
+        .then(function (d) {
+          state.images = (d && d.items) || [];
+          renderGrid();
+        })
+        .catch(function () {
+          grid.innerHTML = '';
+          grid.appendChild(h('div', { class: 'pop-card', text: t('uploadErr') }));
+        });
+
+      function renderGrid() {
+        grid.innerHTML = '';
+        if (!state.images.length) {
+          grid.appendChild(h('div', { class: 'pop-card', style: 'grid-column:1/-1;text-align:center;padding:60px 20px' }, [
+            h('div', { style: 'font-size:42px;margin-bottom:10px', text: '✦' }),
+            h('div', { text: t('empty') }),
+          ]));
+          return;
+        }
+        state.images.forEach(function (img) {
+          var thumb = h('div', { class: 'sticker-thumb' }, [
+            h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' }),
+          ]);
+          var badge = h('button', {
+            class: 'sel-badge' + (state.selected[img.key] ? ' on' : ''), type: 'button',
+            text: state.selected[img.key] ? '✓' : '',
+            onclick: function (e) {
+              e.stopPropagation();
+              if (state.selected[img.key]) delete state.selected[img.key];
+              else state.selected[img.key] = img;
+              state.selectedCount = Object.keys(state.selected).length;
+              renderGrid();
+              updateDock();
+            },
+          });
+          var copyBtn = h('button', {
+            class: 'btn-pop hover-copy', type: 'button', text: state.format.toUpperCase(),
+            onclick: function (e) {
+              e.stopPropagation();
+              pf.copy(img, state.format).then(function () { toast(t('copied')); });
+            },
+          });
+          var card = h('div', { class: 'sticker-card' }, [
+            badge, thumb,
+            h('div', { class: 'sticker-name', text: img.origin_name }),
+            h('div', { class: 'sticker-meta', text: img.width + '×' + img.height }),
+            copyBtn,
+          ]);
+          card.addEventListener('click', function () { openModal(img); });
+          grid.appendChild(card);
+        });
+      }
+
+      updateDock();
+    });
+  }
+
+  function updateDock() {
+    var old = document.getElementById('selDock');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var keys = Object.keys(state.selected);
+    if (!keys.length || state.route !== 'gallery') return;
+
+    var dock = h('div', { id: 'selDock', class: 'dock' }, [
+      h('strong', { style: 'font-size:13px', text: tr('selected', keys.length) }),
+      (function () {
+        var b = h('button', { class: 'btn-pop mint', type: 'button', text: t('copySel') });
+        b.addEventListener('click', function () {
+          var arr = Object.keys(state.selected).map(function (k) { return state.selected[k]; });
+          pf.copyText(arr.map(function (im) { return pf.link(im, state.format); }).join('\n')).then(function () { toast(t('copied')); });
+        });
+        return b;
+      })(),
+      h('button', { class: 'btn-pop secondary', type: 'button', text: t('clearSel'), onclick: function () { state.selected = {}; loadGallery(); } }),
+    ]);
+    document.body.appendChild(dock);
+  }
+
+  function galleryUpload(files) {
+    runUpload(files, {}, {
+      onProgress: function () {},
+      onDone: function (f, res) {
+        confetti();
+        toast(pf.locale().toLowerCase().indexOf('zh') === 0 ? '上传好啦！' : 'Uploaded!');
+        if (state.route === 'gallery') {
+          pf.api('/images', { params: { page: 1, page_size: 48, album_id: state.albumId || undefined, keyword: state.keyword || undefined } })
+            .then(function (d) {
+              state.images = (d && d.items) || [];
+              // Re-run gallery load to render cleanly.
+              loadGallery();
+            }).catch(function () {});
+        }
+      },
+      onError: function (f, msg) { toast(msg || t('uploadErr')); },
+    });
+  }
+
+  function openModal(img) {
+    var root = document.getElementById('modalRoot');
+    root.innerHTML = '';
+    var curIdx = state.images.indexOf(img);
+    if (curIdx < 0) curIdx = 0;
+
+    function draw(idx) {
+      curIdx = idx;
+      var item = state.images[idx];
+      var fmts = h('div', { class: 'fmt-pills', style: 'margin:14px 0' }, ['url', 'markdown', 'html', 'bbcode'].map(function (f) {
+        return h('button', {
+          class: 'fmt-chip' + (state.format === f ? ' active' : ''), type: 'button', text: f.toUpperCase(),
+          onclick: function () { state.format = f; draw(curIdx); },
+        });
+      }));
+      var inp = h('input', { value: pf.link(item, state.format), readonly: 'readonly', style: 'flex:1' });
+      var box = h('div', { class: 'modal-card', onclick: function (e) { e.stopPropagation(); } }, [
+        h('img', { src: (item.links && item.links.url) || item.url }),
+        h('div', { style: 'margin-top:14px;font-weight:900;font-size:16px', text: item.origin_name }),
+        fmts,
+        h('div', { class: 'link-strip' }, [
+          inp,
+          h('button', { class: 'btn-pop', type: 'button', text: t('copy'), onclick: function () { pf.copy(item, state.format).then(function () { toast(t('copied')); }); } }),
+        ]),
+        h('div', { style: 'display:flex;justify-content:space-between;margin-top:16px;flex-wrap:wrap;gap:8px' }, [
+          h('div', { style: 'display:flex;gap:8px' }, [
+            h('button', { class: 'btn-pop secondary', type: 'button', text: '←', onclick: function () { draw((curIdx - 1 + state.images.length) % state.images.length); } }),
+            h('button', { class: 'btn-pop secondary', type: 'button', text: '→', onclick: function () { draw((curIdx + 1) % state.images.length); } }),
+          ]),
+          h('div', { style: 'display:flex;gap:8px' }, [
+            h('button', {
+              class: 'btn-pop danger', type: 'button', text: t('del'),
+              onclick: function () {
+                if (!window.confirm(t('confirmDel'))) return;
+                pf.api('/images/' + encodeURIComponent(item.key), { method: 'DELETE' }).then(function () {
+                  root.innerHTML = '';
+                  loadGallery();
+                });
+              },
+            }),
+            h('button', { class: 'btn-pop secondary', type: 'button', text: t('close'), onclick: function () { root.innerHTML = ''; } }),
+          ]),
+        ]),
+      ]);
+      var mask = h('div', { class: 'modal-mask', onclick: function () { root.innerHTML = ''; } }, [box]);
+      root.innerHTML = '';
+      root.appendChild(mask);
+    }
+    draw(curIdx);
+  }
+
+  // Global keyboard & paste handlers bound once
+  document.addEventListener('paste', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    var fs = [];
+    var items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file' && items[i].type.indexOf('image/') === 0) {
+        var f = items[i].getAsFile();
+        if (f) fs.push(f);
+      }
+    }
+    if (!fs.length) return;
+    e.preventDefault();
+    if (state._pageUpload) state._pageUpload(fs);
+    else if (state._pasteHome) state._pasteHome(fs);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var root = document.getElementById('modalRoot');
+    if (!root || !root.firstChild) return;
+    if (e.key === 'Escape') root.innerHTML = '';
+    var cards = root.querySelectorAll('button');
+    if (e.key === 'ArrowRight') {
+      for (var i = 0; i < cards.length; i++) if (cards[i].textContent === '→') { cards[i].click(); break; }
+    }
+    if (e.key === 'ArrowLeft') {
+      for (var i = 0; i < cards.length; i++) if (cards[i].textContent === '←') { cards[i].click(); break; }
+    }
+  });
+
+  document.addEventListener('dragover', function (e) {
+    if (state.route !== 'home') e.preventDefault();
+  });
+  document.addEventListener('drop', function (e) {
+    if (state.route === 'home' || state.route === 'image') return;
+    e.preventDefault();
+    var fs = Array.prototype.slice.call(e.dataTransfer.files || []).filter(function (f) { return f.type.indexOf('image/') === 0; });
+    if (fs.length && state._pageUpload) state._pageUpload(fs);
+  });
+
+  // ---------- Albums / Tags / Upload / Image detail ----------
+
+  function requireMember(onReady) {
+    pf.session().then(function (u) {
+      state.user = u;
+      updateChrome();
+      if (!u) {
+        var app = document.getElementById('app');
+        app.innerHTML = '';
+        app.appendChild(h('div', { class: 'pop-card', style: 'max-width:520px;margin:60px auto;text-align:center;padding:40px' }, [
+          h('div', { class: 'sticker', text: 'PRIVATE WALL' }),
+          h('h1', { style: 'font-size:30px;font-weight:900;margin:6px 0 12px', text: t('needLoginTitle') }),
+          h('p', { class: 'pop-sub', style: 'margin:0 auto 22px', text: t('needLoginSub') }),
+          h('a', { href: '/login', class: 'btn-pop', text: t('goLogin') }),
+        ]));
+        return;
+      }
+      onReady();
+    });
+  }
+
+  function stickerImageCard(img, list, onRemove) {
+    var badge = h('button', {
+      class: 'sel-badge' + (state.selected[img.key] ? ' on' : ''), type: 'button',
+      text: state.selected[img.key] ? '✓' : '',
+      onclick: function (e) {
+        e.stopPropagation();
+        if (state.selected[img.key]) delete state.selected[img.key];
+        else state.selected[img.key] = img;
+        state.selectedCount = Object.keys(state.selected).length;
+        badge.classList.toggle('on', !!state.selected[img.key]);
+        badge.textContent = state.selected[img.key] ? '✓' : '';
+      },
+    });
+    var card = h('div', { class: 'sticker-card' }, [
+      badge,
+      h('div', { class: 'sticker-thumb' }, [h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' })]),
+      h('div', { class: 'sticker-name', text: img.origin_name }),
+      h('div', { class: 'sticker-meta', text: img.width + '×' + img.height }),
+      h('button', {
+        class: 'btn-pop hover-copy', type: 'button', text: t('copy'),
+        onclick: function (e) { e.stopPropagation(); pf.copy(img, state.format).then(function () { toast(t('copied')); }); },
+      }),
+    ]);
+    card.addEventListener('click', function () {
+      state.images = list;
+      openModal(img);
+    });
+    return card;
+  }
+
+  function renderAlbumsPop() {
+    requireMember(function () {
+      var app = document.getElementById('app');
+      var root = h('div');
+      app.innerHTML = '';
+      app.appendChild(root);
+      var currentAlbum = null;
+
+      function drawList() {
+        currentAlbum = null;
+        root.innerHTML = '';
+        var listBox = h('div', { class: 'pop-grid', style: 'margin-top:24px' }, [h('div', { class: 'pop-loading', text: '…' })]);
+        var formCard = null;
+
+        var addBtn = h('button', {
+          class: 'btn-pop mint', type: 'button', text: t('newAlbum'),
+          onclick: function () { toggleForm(null); },
+        });
+
+        function toggleForm(editing) {
+          if (formCard && formCard.parentNode) { formCard.parentNode.removeChild(formCard); formCard = null; if (!editing) return; }
+          else if (!editing && formCard) { formCard.parentNode.removeChild(formCard); formCard = null; return; }
+          var nameIn = h('input', { value: editing ? editing.name : '', placeholder: t('albumNamePh'), style: 'width:100%;height:44px;border:2.5px solid var(--line);border-radius:14px;padding:0 14px;background:var(--paper);color:var(--ink);margin-bottom:10px' });
+          var introIn = h('input', { value: editing ? (editing.intro || '') : '', placeholder: t('albumIntroPh'), style: 'width:100%;height:44px;border:2.5px solid var(--line);border-radius:14px;padding:0 14px;background:var(--paper);color:var(--ink);margin-bottom:14px' });
+          formCard = h('div', { class: 'pop-card', style: 'margin-top:18px' }, [
+            nameIn, introIn,
+            h('div', { style: 'display:flex;gap:10px' }, [
+              h('button', {
+                class: 'btn-pop', type: 'button', text: t('saveBtn'),
+                onclick: function () {
+                  if (!nameIn.value.trim()) return;
+                  var body = { name: nameIn.value.trim(), intro: introIn.value.trim() };
+                  var req = editing
+                    ? pf.api('/albums/' + editing.id, { method: 'PUT', body: body })
+                    : pf.api('/albums', { method: 'POST', body: body });
+                  req.then(function () { drawList(); }).catch(function (e) { toast(e.message); });
+                },
+              }),
+              h('button', { class: 'btn-pop secondary', type: 'button', text: t('cancelBtn'), onclick: function () { formCard.parentNode.removeChild(formCard); formCard = null; } }),
+            ]),
+          ]);
+          addBtn.parentNode.insertAdjacentElement('afterend', formCard);
+        }
+
+        root.appendChild(h('div', { class: 'gallery-bar' }, [
+          h('div', null, [
+            h('span', { class: 'sticker', text: 'ALBUM BOXES' }),
+            h('h1', { class: 'pop-title', style: 'font-size:38px;margin-bottom:6px', text: t('albumsTitle') }),
+            h('p', { class: 'pop-sub', style: 'margin:0', text: t('albumsSub') }),
+          ]),
+          addBtn,
+        ]));
+        root.appendChild(listBox);
+
+        pf.api('/albums', { params: { page: 1, page_size: 100 } }).then(function (d) {
+          var albums = (d && d.items) || [];
+          state.albums = albums;
+          listBox.innerHTML = '';
+          if (!albums.length) {
+            listBox.appendChild(h('div', { class: 'pop-card', style: 'grid-column:1/-1;text-align:center;padding:50px', text: t('empty') }));
+            return;
+          }
+          albums.forEach(function (a) {
+            var cover = h('div', { class: 'sticker-thumb' }, [
+              a.cover_md5 ? h('img', { src: '/t/' + a.cover_md5 + '.png', loading: 'lazy' }) : h('div', { style: 'font-size:42px;text-align:center;padding-top:60px;color:#1f1b38', text: '✦' }),
+            ]);
+            var card = h('div', { class: 'sticker-card', style: 'cursor:default' }, [
+              cover,
+              h('div', { class: 'sticker-name', text: a.name }),
+              h('div', { class: 'sticker-meta', text: tr('imageCount', a.image_num || 0) }),
+              h('div', { style: 'display:flex;gap:8px;margin:10px 4px 4px;flex-wrap:wrap' }, [
+                h('button', { class: 'btn-pop', style: 'padding:5px 12px;font-size:12px', type: 'button', text: pf.locale().toLowerCase().indexOf('zh') === 0 ? '打开' : 'Open', onclick: function () { openAlbum(a); } }),
+                h('button', { class: 'btn-pop secondary', style: 'padding:5px 12px;font-size:12px', type: 'button', text: t('editBtn'), onclick: function () { toggleForm(a); } }),
+                h('button', {
+                  class: 'btn-pop danger', style: 'padding:5px 12px;font-size:12px', type: 'button', text: t('del'),
+                  onclick: function () {
+                    if (!window.confirm(t('confirmDelAlbum'))) return;
+                    pf.api('/albums/' + a.id, { method: 'DELETE' }).then(function () { drawList(); }).catch(function (e) { toast(e.message); });
+                  },
+                }),
+              ]),
+            ]);
+            card.querySelector('.sticker-thumb').style.cursor = 'pointer';
+            card.querySelector('.sticker-thumb').addEventListener('click', function () { openAlbum(a); });
+            listBox.appendChild(card);
+          });
+        });
+      }
+
+      function openAlbum(a) {
+        currentAlbum = a;
+        state._pageUpload = function (fs) { uploadInto(fs, a.id); };
+        root.innerHTML = '';
+        var grid = h('div', { class: 'pop-grid', style: 'margin-top:24px' });
+        var fileInput = h('input', { type: 'file', accept: 'image/*', multiple: 'multiple', style: 'display:none' });
+        fileInput.addEventListener('change', function () {
+          var fs = Array.prototype.slice.call(fileInput.files || []);
+          if (fs.length) uploadInto(fs, a.id);
+          fileInput.value = '';
+        });
+        root.appendChild(h('div', { class: 'gallery-bar' }, [
+          h('div', null, [
+            h('button', { class: 'btn-pop secondary', style: 'margin-bottom:12px', type: 'button', text: t('backAlbums'), onclick: function () { state._pageUpload = null; drawList(); } }),
+            h('h1', { class: 'pop-title', style: 'font-size:36px;margin-bottom:4px', text: a.name }),
+            h('p', { class: 'pop-sub', style: 'margin:0', text: (a.intro || '') + ' ' + tr('imageCount', a.image_num || 0) }),
+          ]),
+          h('div', { style: 'display:flex;gap:10px' }, [
+            h('button', { class: 'btn-pop pink', type: 'button', text: '+ ' + t('uploadToAlbum'), onclick: function () { fileInput.click(); } }),
+            fileInput,
+          ]),
+        ]));
+        root.appendChild(grid);
+
+        function loadImgs() {
+          pf.api('/images', { params: { page: 1, page_size: 60, album_id: a.id } }).then(function (d) {
+            var items = (d && d.items) || [];
+            grid.innerHTML = '';
+            if (!items.length) grid.appendChild(h('div', { class: 'pop-card', style: 'grid-column:1/-1;text-align:center;padding:40px', text: t('empty') }));
+            items.forEach(function (im) { grid.appendChild(stickerImageCard(im, items)); });
+          });
+        }
+
+        function uploadInto(fs, albumId) {
+          runUpload(fs, { albumId: albumId }, {
+            onProgress: function () {},
+            onDone: function () { loadImgs(); },
+            onError: function (f, msg) { toast(msg); },
+          });
+          toast('Uploading…');
+        }
+        state._popAlbumUpload = uploadInto;
+        loadImgs();
+      }
+
+      state._popAlbumUpload = null;
+      drawList();
+    });
+  }
+
+  function renderTagsPop() {
+    requireMember(function () {
+      var app = document.getElementById('app');
+      app.innerHTML = '';
+      var chipsHost = h('div', { class: 'album-chips', style: 'margin-top:22px' });
+      var gridHost = h('div', { class: 'pop-grid', style: 'margin-top:20px' });
+      var tagInput = h('input', { placeholder: t('newTagPh'), style: 'height:42px;border:2.5px solid var(--line);border-radius:999px;padding:0 16px;background:var(--card);color:var(--ink)' });
+
+      app.appendChild(h('span', { class: 'sticker alt', text: 'TAG BOOK' }));
+      app.appendChild(h('h1', { class: 'pop-title', style: 'font-size:38px;margin-bottom:4px', text: t('tagsTitle') }));
+      app.appendChild(h('p', { class: 'pop-sub', text: t('tagHint') }));
+      app.appendChild(h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px' }, [
+        tagInput,
+        h('button', {
+          class: 'btn-pop mint', type: 'button', text: t('addTag'),
+          onclick: function () {
+            if (!tagInput.value.trim()) return;
+            pf.api('/tags', { method: 'POST', body: { name: tagInput.value.trim(), type: 'user' } }).then(function () {
+              tagInput.value = '';
+              loadTags();
+            }).catch(function (e) { toast(e.message); });
+          },
+        }),
+      ]));
+      app.appendChild(chipsHost);
+      app.appendChild(gridHost);
+
+      function showImages(params, titleLabel) {
+        pf.api('/images', { params: Object.assign({ page: 1, page_size: 60 }, params) }).then(function (d) {
+          var items = (d && d.items) || [];
+          gridHost.innerHTML = '';
+          if (!items.length) gridHost.appendChild(h('div', { class: 'pop-card', style: 'grid-column:1/-1;text-align:center;padding:40px', text: t('empty') }));
+          items.forEach(function (im) { gridHost.appendChild(stickerImageCard(im, items)); });
+        });
+      }
+
+      function loadTags() {
+        pf.api('/tags').then(function (tags) {
+          var list = Array.isArray(tags) ? tags : [];
+          chipsHost.innerHTML = '';
+          chipsHost.appendChild(h('button', { class: 'btn-pop secondary', style: 'padding:7px 14px;font-size:12px', type: 'button', text: t('allAlbums'), onclick: function () { showImages({}, ''); } }));
+          list.forEach(function (tag, i) {
+            chipsHost.appendChild(h('button', {
+              class: 'btn-pop chip-color-' + (i % 5), style: 'padding:7px 14px;font-size:12px', type: 'button', text: '# ' + tag.name,
+              onclick: function () { showImages({ tag_ids: String(tag.id) }, tag.name); },
+            }));
+          });
+          if (!list.length) chipsHost.appendChild(h('span', { class: 'pop-muted', style: 'font-size:13px;color:var(--muted)', text: t('tagEmpty') }));
+        });
+      }
+      loadTags();
+      showImages({}, '');
+      state._pageUpload = function (fs) {
+        runUpload(fs, {}, { onProgress: function () {}, onDone: function () { showImages({}, ''); }, onError: function (f, m) { toast(m); } });
+      };
+    });
+  }
+
+  function renderUploadPop() {
+    var app = document.getElementById('app');
+    app.innerHTML = '';
+    var albumSelect = h('select', { style: 'height:42px;border:2.5px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:0 12px;font-weight:800' }, [h('option', { value: '', text: t('noAlbumOpt') })]);
+    var permSelect = h('select', { style: 'height:42px;border:2.5px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:0 12px;font-weight:800' }, [
+      h('option', { value: '1', text: t('permPublic') }), h('option', { value: '0', text: t('permPrivate') }),
+    ]);
+    pf.api('/albums', { params: { page: 1, page_size: 100 } }).then(function (d) {
+      ((d && d.items) || []).forEach(function (a) { albumSelect.appendChild(h('option', { value: String(a.id), text: a.name })); });
+    }).catch(function () {});
+
+    var fileInput = h('input', { type: 'file', accept: 'image/*', multiple: 'multiple', style: 'display:none' });
+    var dz = h('div', { class: 'drop-card', style: 'margin-top:20px' }, [
+      h('div', { class: 'drop-icon', text: '↥' }),
+      h('div', { style: 'font-size:22px;font-weight:900', text: t('dropTitle') }),
+      h('div', { class: 'pop-sub', style: 'margin:6px 0 16px;font-size:14px', text: t('dropSub') }),
+      h('button', { class: 'btn-pop', type: 'button', text: t('browse') }),
+    ]);
+    dz.addEventListener('click', function () { fileInput.click(); });
+    dz.addEventListener('dragover', function (e) { e.preventDefault(); });
+    dz.addEventListener('drop', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var fs = Array.prototype.slice.call(e.dataTransfer.files || []);
+      if (fs.length) uploadFiles(fs);
+    });
+    fileInput.addEventListener('change', function () {
+      var fs = Array.prototype.slice.call(fileInput.files || []);
+      if (fs.length) uploadFiles(fs);
+      fileInput.value = '';
+    });
+
+    var resHost = h('div', { style: 'margin-top:32px' });
+    app.appendChild(h('span', { class: 'sticker', text: 'UPLOAD PARTY' }));
+    app.appendChild(h('h1', { class: 'pop-title', style: 'font-size:38px', text: t('uploadPageTitle') }));
+    app.appendChild(h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, [
+      albumSelect, permSelect,
+      h('a', { href: '/gallery', class: 'btn-pop secondary', text: t('backGallery') }),
+    ]));
+    app.appendChild(dz);
+    app.appendChild(fileInput);
+    app.appendChild(resHost);
+
+    var rows = [];
+    function uploadFiles(fs) {
+      var entries = fs.map(function (f) { return { file: f, url: URL.createObjectURL(f), progress: 0, status: 'uploading', result: null, error: '' }; });
+      rows = entries.concat(rows);
+      drawRes();
+      var map = new Map();
+      fs.forEach(function (f, i) { map.set(i + 1, entries[i]); });
+      pf.upload(fs, {
+        concurrency: 3, retries: 1,
+        albumId: albumSelect.value ? Number(albumSelect.value) : undefined,
+        permission: Number(permSelect.value),
+        onProgress: function (it, p) { map.get(it.id).progress = p; drawRes(); },
+        onFileDone: function (res, it) { var r = map.get(it.id); r.progress = 100; r.status = 'done'; r.result = res; confetti(); drawRes(); },
+        onFileError: function (err, it) { var r = map.get(it.id); r.status = 'error'; r.error = err.message; drawRes(); },
+      });
+    }
+
+    function drawRes() {
+      resHost.innerHTML = '';
+      if (!rows.length) return;
+      resHost.appendChild(h('h2', { style: 'font-size:22px;font-weight:900;margin-bottom:16px', text: t('resultsLabel') + ' (' + rows.length + ')' }));
+      var grid = h('div', { class: 'results-grid' });
+      rows.forEach(function (r) {
+        var kids = [
+          h('div', { class: 'preview-box' }, [h('img', { src: r.result ? r.result.links.url : r.url, style: 'filter:blur(' + (r.status === 'done' ? 0 : 4) + 'px)' })]),
+          h('div', { style: 'margin-top:10px;font-size:13px;font-weight:900', text: r.file.name }),
+        ];
+        if (r.status === 'done') {
+          kids.push(h('div', { class: 'link-strip' }, [
+            h('input', { value: pf.link(r.result, 'url'), readonly: 'readonly' }),
+            h('button', { class: 'btn-pop', type: 'button', text: t('copy'), onclick: function (e) { pf.copy(r.result, 'url').then(function () { toast(t('copied')); }); } }),
+          ]));
+        } else if (r.status === 'error') {
+          kids.push(h('div', { style: 'color:var(--coral);margin-top:8px;font-size:12px', text: r.error }));
+        } else {
+          kids.push(h('div', { class: 'progress-track', style: 'margin-top:12px' }, [h('div', { class: 'progress-fill', style: 'width:' + r.progress + '%' })]));
+        }
+        grid.appendChild(h('div', { class: 'pop-card' }, kids));
+      });
+      resHost.appendChild(grid);
+    }
+
+    state._pageUpload = uploadFiles;
+  }
+
+  function renderImagePop() {
+    var app = document.getElementById('app');
+    app.innerHTML = '';
+    var key = decodeURIComponent(location.pathname.replace(/^\/images\//, '').replace(/\/$/, ''));
+    pf.api('/public/images/' + encodeURIComponent(key)).then(function (img) {
+      var fmt = 'url';
+      var linkInp = h('input', { readonly: 'readonly', value: pf.link(img, fmt) });
+      var fmts = h('div', { class: 'fmt-pills', style: 'margin:16px 0' }, ['url', 'markdown', 'html', 'bbcode'].map(function (f) {
+        return h('button', { class: 'fmt-chip' + (f === fmt ? ' active' : ''), type: 'button', text: f.toUpperCase(), onclick: function () { fmt = f; linkInp.value = pf.link(img, fmt); fmts.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b.textContent === f.toUpperCase()); }); } });
+      }));
+      var card = h('div', { class: 'pop-card', style: 'max-width:860px;margin:24px auto;padding:28px' }, [
+        h('div', { class: 'preview-box' }, [h('img', { src: img.links.url, style: 'max-height:62vh' })]),
+        h('h1', { style: 'font-size:24px;font-weight:900;margin:18px 0 6px', text: img.origin_name }),
+        h('div', { style: 'color:var(--muted);font-size:13px', text: img.width + '×' + img.height + ' · ' + (img.size_bytes / 1024).toFixed(1) + ' KB' }),
+        fmts,
+        h('div', { class: 'link-strip' }, [
+          linkInp,
+          h('button', { class: 'btn-pop', type: 'button', text: t('copy'), onclick: function () { pf.copy(img, fmt).then(function () { toast(t('copied')); }); } }),
+        ]),
+        h('div', { style: 'margin-top:18px' }, [h('a', { class: 'btn-pop secondary', href: '/gallery', text: t('backGallery') })]),
+      ]);
+      app.appendChild(card);
+    }).catch(function () {
+      app.innerHTML = '';
+      app.appendChild(h('div', { class: 'pop-card', style: 'max-width:480px;margin:80px auto;padding:40px;text-align:center' }, [
+        h('p', { text: t('detailNotFound') }),
+        h('a', { class: 'btn-pop', href: '/gallery', text: t('backGallery') }),
+      ]));
+    });
+  }
+
+  function dispatchRoute() {
+    state._pageUpload = null;
+    if (state.route === 'gallery') { state._pageUpload = galleryUpload; loadGallery(); }
+    else if (state.route === 'albums') renderAlbumsPop();
+    else if (state.route === 'tags') renderTagsPop();
+    else if (state.route === 'upload') renderUploadPop();
+    else if (state.route === 'image') renderImagePop();
+    else renderHome();
+  }
+
+  pf.session().then(function (u) { state.user = u; updateChrome(); });
+  updateChrome();
+  dispatchRoute();
+})();

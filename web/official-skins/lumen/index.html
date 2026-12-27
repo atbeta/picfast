@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lumen</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="top-progress" id="topProgress"></div>
+    <header class="l-header">
+      <div class="l-brand-group">
+        <a href="/" class="l-brand" id="brand">LUMEN</a>
+        <span class="l-tag" id="routeTag">BENCH / 00</span>
+      </div>
+      <nav class="l-nav" id="nav"></nav>
+      <div class="l-tools">
+        <button type="button" class="l-keybtn" id="cmdBtn" title="Command palette">⌘K</button>
+        <button type="button" class="l-keybtn" id="langBtn">中</button>
+        <button type="button" class="l-keybtn" id="themeBtn">◐</button>
+      </div>
+    </header>
+    <main id="app" class="l-main"></main>
+    <footer class="l-statusbar">
+      <span id="statusLeft">PICFAST · SKIN API v1</span>
+      <span class="l-status-hints" id="statusHints">[/] 命令  ·  [1–3] 视图  ·  [←→] 浏览  ·  [I] HUD  ·  [C] 复制</span>
+    </footer>
+    <div id="overlayRoot"></div>
+    <div id="lToast" class="l-toast" hidden></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>
