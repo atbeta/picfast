@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.2](https://github.com/atbeta/picfast/compare/v0.29.1...v0.29.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **skins:** prevent auth flicker, broken image links, and menu occlusion ([3786040](https://github.com/atbeta/picfast/commit/378604071c0271de48b581f8fb8fa10667333e96))
+
 ## [0.29.1](https://github.com/atbeta/picfast/compare/v0.29.0...v0.29.1) (2026-12-27)
 
 
