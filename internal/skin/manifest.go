@@ -232,7 +232,7 @@ func InspectZipManifest(zipPath string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 
 	var candidate *zip.File
 	for _, f := range zr.File {
@@ -263,7 +263,7 @@ func InspectZipManifest(zipPath string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(rc, maxManifestBytes+1))
 	if err != nil || len(raw) > maxManifestBytes {
 		return nil, fmt.Errorf("failed to read skin.yaml")
@@ -295,7 +295,7 @@ func InstallZip(zipPath, skinsDir string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid zip archive: %w", err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 
 	if len(zr.File) == 0 || len(zr.File) > maxZipEntries {
 		return nil, fmt.Errorf("zip entry count out of range: %d", len(zr.File))
@@ -308,7 +308,7 @@ func InstallZip(zipPath, skinsDir string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	var totalUncompressed uint64
 	for _, f := range zr.File {
@@ -344,11 +344,11 @@ func InstallZip(zipPath, skinsDir string) (*Manifest, error) {
 		}
 		w, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err != nil {
-			rc.Close()
+			_ = rc.Close()
 			return nil, err
 		}
 		n, copyErr := io.CopyN(w, rc, int64(f.UncompressedSize64)+1)
-		rc.Close()
+		_ = rc.Close()
 		closeErr := w.Close()
 		if copyErr != nil && copyErr != io.EOF {
 			return nil, copyErr

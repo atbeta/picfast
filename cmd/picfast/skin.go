@@ -28,14 +28,14 @@ func runSkinCommand(args []string, stdout, stderr io.Writer) int {
 		printSkinUsage(stdout)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "unknown skin command: %s\n\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "unknown skin command: %s\n\n", args[0])
 		printSkinUsage(stderr)
 		return 2
 	}
 }
 
 func printSkinUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage:
+	_, _ = fmt.Fprintln(w, `Usage:
   picfast skin validate <dir> [--json]
   picfast skin pack <dir> [-o output.zip]
   picfast skin init <dir> [--id skin-id]
@@ -62,16 +62,16 @@ func writeSkinReport(w io.Writer, r *skin.AuditReport, asJSON bool) {
 			}
 			loc = " (" + loc + ")"
 		}
-		fmt.Fprintf(w, "%-7s [%s]%s %s\n", strings.ToUpper(string(f.Severity)), f.Rule, loc, f.Message)
+		_, _ = fmt.Fprintf(w, "%-7s [%s]%s %s\n", strings.ToUpper(string(f.Severity)), f.Rule, loc, f.Message)
 		if f.Hint != "" {
-			fmt.Fprintf(w, "        hint: %s\n", f.Hint)
+			_, _ = fmt.Fprintf(w, "        hint: %s\n", f.Hint)
 		}
 	}
 	warns := len(r.Findings) - r.ErrorCount()
 	if r.OK {
-		fmt.Fprintf(w, "OK: %s (%s), %d files, %d warning(s)\n", r.SkinID, r.Version, r.Files, warns)
+		_, _ = fmt.Fprintf(w, "OK: %s (%s), %d files, %d warning(s)\n", r.SkinID, r.Version, r.Files, warns)
 	} else {
-		fmt.Fprintf(w, "FAIL: %s, %d files, %d error(s), %d warning(s)\n", r.SkinID, r.Files, r.ErrorCount(), warns)
+		_, _ = fmt.Fprintf(w, "FAIL: %s, %d files, %d error(s), %d warning(s)\n", r.SkinID, r.Files, r.ErrorCount(), warns)
 	}
 }
 
@@ -102,7 +102,7 @@ func runSkinValidate(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(posArgs) != 1 {
-		fmt.Fprintln(stderr, "usage: picfast skin validate <dir> [--json]")
+		_, _ = fmt.Fprintln(stderr, "usage: picfast skin validate <dir> [--json]")
 		return 2
 	}
 	r := skin.AuditDir(posArgs[0])
@@ -122,14 +122,14 @@ func runSkinPack(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(posArgs) != 1 {
-		fmt.Fprintln(stderr, "usage: picfast skin pack <dir> [-o output.zip]")
+		_, _ = fmt.Fprintln(stderr, "usage: picfast skin pack <dir> [-o output.zip]")
 		return 2
 	}
 	dir := posArgs[0]
 	r := skin.AuditDir(dir)
 	if !r.OK {
 		writeSkinReport(stderr, r, false)
-		fmt.Fprintln(stderr, "refusing to pack a skin with validation errors")
+		_, _ = fmt.Fprintln(stderr, "refusing to pack a skin with validation errors")
 		return 1
 	}
 	target := *out
@@ -138,29 +138,29 @@ func runSkinPack(args []string, stdout, stderr io.Writer) int {
 	}
 	absTarget, err := filepath.Abs(target)
 	if err != nil {
-		fmt.Fprintln(stderr, "resolve output path:", err)
+		_, _ = fmt.Fprintln(stderr, "resolve output path:", err)
 		return 1
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(absTarget), ".picfast-skin-pack-*.zip")
 	if err != nil {
-		fmt.Fprintln(stderr, "create temp file:", err)
+		_, _ = fmt.Fprintln(stderr, "create temp file:", err)
 		return 1
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	err = skin.PackDir(dir, tmp)
 	closeErr := tmp.Close()
 	if err != nil {
-		fmt.Fprintln(stderr, "pack failed:", err)
+		_, _ = fmt.Fprintln(stderr, "pack failed:", err)
 		return 1
 	}
 	if closeErr != nil {
-		fmt.Fprintln(stderr, "close failed:", closeErr)
+		_, _ = fmt.Fprintln(stderr, "close failed:", closeErr)
 		return 1
 	}
 	if err := os.Rename(tmpPath, absTarget); err != nil {
-		fmt.Fprintln(stderr, "write output:", err)
+		_, _ = fmt.Fprintln(stderr, "write output:", err)
 		return 1
 	}
 	info, _ := os.Stat(absTarget)
@@ -168,7 +168,7 @@ func runSkinPack(args []string, stdout, stderr io.Writer) int {
 	if info != nil {
 		size = info.Size()
 	}
-	fmt.Fprintf(stdout, "Packed %s (%s) -> %s (%d bytes)\n", r.Name, r.SkinID, absTarget, size)
+	_, _ = fmt.Fprintf(stdout, "Packed %s (%s) -> %s (%d bytes)\n", r.Name, r.SkinID, absTarget, size)
 	return 0
 }
 
@@ -181,7 +181,7 @@ func runSkinInit(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(posArgs) != 1 {
-		fmt.Fprintln(stderr, "usage: picfast skin init <dir> [--id skin-id]")
+		_, _ = fmt.Fprintln(stderr, "usage: picfast skin init <dir> [--id skin-id]")
 		return 2
 	}
 	dir := posArgs[0]
@@ -195,11 +195,11 @@ func runSkinInit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if err := skin.ExtractStarter(dir, chosen); err != nil {
-		fmt.Fprintln(stderr, "init failed:", err)
+		_, _ = fmt.Fprintln(stderr, "init failed:", err)
 		return 1
 	}
 	r := skin.AuditDir(dir)
 	writeSkinReport(stdout, r, false)
-	fmt.Fprintf(stdout, "Next: edit %s to customize visuals and behavior, then run `picfast skin pack %s`.\n", dir, dir)
+	_, _ = fmt.Fprintf(stdout, "Next: edit %s to customize visuals and behavior, then run `picfast skin pack %s`.\n", dir, dir)
 	return 0
 }

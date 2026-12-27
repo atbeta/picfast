@@ -34,12 +34,12 @@ func GenerateBootTypeScript() (string, error) {
 		if !ok {
 			return "", fmt.Errorf("boot field %q missing from contract/v1.json boot_fields descriptions", tag)
 		}
-		b.WriteString(fmt.Sprintf("  /** %s */\n", strings.ReplaceAll(desc, "*/", "* /")))
+		b.WriteString("  /** " + strings.ReplaceAll(desc, "*/", "* /") + " */\n")
 		typ := tsType(f.Type)
 		if tag == "mode" {
 			typ = "'light' | 'dark' | 'system'"
 		}
-		b.WriteString(fmt.Sprintf("  %s?: %s\n", tag, typ))
+		b.WriteString("  " + tag + "?: " + typ + "\n")
 	}
 	for tag := range meta.BootFields {
 		if !seen[tag] {

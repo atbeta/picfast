@@ -42,7 +42,7 @@ func isBlockedIP(ip net.IP) bool {
 // actual dial, and redirects introduce URLs this never sees. newSafeClient
 // closes both gaps.
 func validateTargetURL(u *url.URL, allowHTTP, allowPrivateIP bool) error {
-	if u.Scheme != "https" && !(allowHTTP && u.Scheme == "http") {
+	if u.Scheme != "https" && (!allowHTTP || u.Scheme != "http") {
 		return fmt.Errorf("only https URLs are allowed")
 	}
 	if allowPrivateIP {

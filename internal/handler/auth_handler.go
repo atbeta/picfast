@@ -213,8 +213,8 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		}
 
 		writeAuditLog(h.db, r, "user.register", "user", strconv.FormatInt(user.ID, 10), user.Email, map[string]any{
-			"name":                         user.Name,
-			"requires_email_verification":  true,
+			"name":                        user.Name,
+			"requires_email_verification": true,
 		})
 		Created(w, resp)
 		return
@@ -224,7 +224,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	setAccessTokenCookie(w, r, tokens.AccessToken, tokens.ExpiresIn)
 
 	writeAuditLog(h.db, r, "user.register", "user", strconv.FormatInt(user.ID, 10), user.Email, map[string]any{
-		"name":                user.Name,
+		"name":                        user.Name,
 		"requires_email_verification": false,
 	})
 	Created(w, resp)
@@ -603,7 +603,7 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if time.Now().After(stored.ExpiresAt) {
-		h.db.DeleteRefreshToken(r.Context(), tokenHash)
+		_ = h.db.DeleteRefreshToken(r.Context(), tokenHash)
 		picmetrics.ObserveAuthAttempt("refresh", "error", "expired")
 		Fail(w, http.StatusUnauthorized, "refresh token expired")
 		return
@@ -616,7 +616,7 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.emailVerificationEnabled() && !user.EmailVerified {
-		h.db.DeleteRefreshToken(r.Context(), tokenHash)
+		_ = h.db.DeleteRefreshToken(r.Context(), tokenHash)
 		picmetrics.ObserveAuthAttempt("refresh", "denied", "email_unverified")
 		Fail(w, http.StatusForbidden, "email verification required")
 		return
@@ -626,7 +626,7 @@ func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 	// revokes refresh tokens, and this catches tokens that were issued before
 	// the freeze or that survived a failed revocation.
 	if user.Status != int16(domain.UserStatusActive) {
-		h.db.DeleteRefreshToken(r.Context(), tokenHash)
+		_ = h.db.DeleteRefreshToken(r.Context(), tokenHash)
 		picmetrics.ObserveAuthAttempt("refresh", "denied", "frozen_user")
 		Fail(w, http.StatusForbidden, "account is frozen")
 		return

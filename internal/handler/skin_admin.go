@@ -110,7 +110,7 @@ func (h *SkinAdminHandler) Install(w http.ResponseWriter, r *http.Request) {
 		Fail(w, http.StatusBadRequest, "zip file field 'file' is required")
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	tmp, err := os.CreateTemp("", "picfast-skin-upload-*.zip")
 	if err != nil {
@@ -118,14 +118,14 @@ func (h *SkinAdminHandler) Install(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	if _, err := io.Copy(tmp, file); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		Fail(w, http.StatusInternalServerError, "failed to store uploaded zip")
 		return
 	}
-	tmp.Close()
+	_ = tmp.Close()
 
 	m, err := skin.InstallZip(tmpPath, h.runtime.skinsDir)
 	if err != nil {

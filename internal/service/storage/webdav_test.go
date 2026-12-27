@@ -94,7 +94,7 @@ func (f *fakeWebDAVServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		w.Write(data)
+		_, _ = w.Write(data)
 	case http.MethodDelete:
 		if f.deleteStatus != 0 {
 			w.WriteHeader(f.deleteStatus)

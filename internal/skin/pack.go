@@ -59,7 +59,6 @@ func PackDir(dir string, w io.Writer) error {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
 
 	zw := zip.NewWriter(w)
-	modTime := zipEpoch
 	for _, e := range entries {
 		info, err := os.Stat(e.path)
 		if err != nil {
@@ -70,7 +69,7 @@ func PackDir(dir string, w io.Writer) error {
 			Method:             zip.Deflate,
 			UncompressedSize64: uint64(info.Size()),
 		}
-		hdr.SetModTime(modTime)
+		hdr.Modified = zipEpoch
 		hdr.SetMode(0o644)
 		fw, err := zw.CreateHeader(hdr)
 		if err != nil {

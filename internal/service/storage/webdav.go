@@ -130,7 +130,7 @@ func (s *WebDAVStorage) HealthCheck(ctx context.Context) HealthResult {
 	if err != nil {
 		return HealthResult{Healthy: false, Error: "propfind failed: " + err.Error()}
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return HealthResult{Healthy: false, Error: fmt.Sprintf("propfind failed: %s%s", resp.Status, webdavHintSuffix("PROPFIND", resp.StatusCode))}
 	}
@@ -177,7 +177,7 @@ func (s *WebDAVStorage) Probe(ctx context.Context) (result HealthResult) {
 				result.Warning = fmt.Sprintf("public URL is not anonymously readable (%s); direct links will fail for visitors", err)
 			} else {
 				_, _ = io.Copy(io.Discard, pubResp.Body)
-				pubResp.Body.Close()
+				_ = pubResp.Body.Close()
 				if pubResp.StatusCode < 200 || pubResp.StatusCode >= 300 {
 					result.Warning = fmt.Sprintf("public URL is not anonymously readable (%s); direct links will fail for visitors", pubResp.Status)
 				}

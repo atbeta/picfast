@@ -48,7 +48,7 @@ func uploadSkinZip(t *testing.T, env *testEnv, adminID, groupID int64, zipBuf *b
 	if _, err := io.Copy(part, zipBuf); err != nil {
 		t.Fatal(err)
 	}
-	mw.Close()
+	_ = mw.Close()
 
 	req, err := http.NewRequest(http.MethodPost, "/api/v1/admin/skins/install", &body)
 	if err != nil {

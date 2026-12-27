@@ -92,7 +92,7 @@ func TestSafeClientRefusesPrivateDial(t *testing.T) {
 	client := newSafeClient(2*time.Second, true, false)
 	resp, err := client.Get(srv.URL)
 	if err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		t.Fatal("expected dial to loopback to be refused, got a response")
 	}
 	if !strings.Contains(err.Error(), "refusing to dial private address") {
@@ -111,7 +111,7 @@ func TestSafeClientAllowsPrivateWhenConfigured(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}

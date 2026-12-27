@@ -170,9 +170,10 @@ func AuditDir(dir string) *AuditReport {
 			return nil
 		}
 		text := string(raw)
-		if ext == ".html" {
+		switch ext {
+		case ".html":
 			text = maskMatches(text, htmlCommentRe)
-		} else if ext == ".css" {
+		case ".css":
 			text = maskMatches(text, cssCommentRe)
 		}
 		lines := strings.Split(text, "\n")
