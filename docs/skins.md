@@ -232,7 +232,28 @@ node scripts/skin-tool.mjs pack ./my-skin -o my-skin.zip
 - 第三方皮肤引用根路径 `/assets/...`（error，属官方壳资源目录）；
 - 重复引入 `/_skin-kit/v1.js`、`<a href="./...">` 相对页面跳转、跨域 `fetch`/XHR（warning）。
 
-### 8.3 自动化安装测试循环（AI 可通过接口自验）
+### 8.3 浏览器端到端冒烟脚本（Playwright）
+
+仓库提供 `scripts/e2e-skins.mjs`（零侵入依赖，不写入 `web/package.json`），针对真实运行中的 PicFast 服务做浏览器级广泛验证：UI 初始化/登录、官方包一键安装、第三方 zip 上传/卡片启用/恢复默认、6 套皮肤 × 6 路由分发与 `tint` 回落、`/admin`、`/settings`、`/login` 永不皮肤化、缩略图与原图真实加载（`naturalWidth`）、JS 异常与静态资源 404 零检出、kit 资源封装、上传取消队列、`?preview_skin=` 跨页保持与退出、`/login?next=` 回跳与外域拒绝、游客真实上传与复制链接 UI，并自动保存各皮肤截图。
+
+运行方式：
+
+```sh
+# 1. 准备一个干净测试库并启动已构建前端的 PicFast（开启匿名上传可覆盖游客上传链路）
+#    数据库连接、端口、skins_dir 建议全部指向独立测试实例，勿对生产库运行（脚本会切换当前皮肤）。
+
+# 2. 准备 playwright-core（可在任意临时目录安装，例如 npm i --prefix /tmp/pw playwright-core）
+
+# 3. 运行脚本
+BASE_URL=http://127.0.0.1:18080 \
+CHROME_PATH=/path/to/chromium \
+PLAYWRIGHT_CORE_DIR=/tmp/pw/node_modules/playwright-core \
+node scripts/e2e-skins.mjs
+```
+
+可选环境变量：`E2E_ADMIN_EMAIL`（默认 `admin@e2e.local`）、`E2E_ADMIN_PASSWORD`（默认 `E2eAdminPass123!`）、`E2E_SHOTS_DIR`（默认系统临时目录 `picfast-e2e-shots`，不在仓库内产生未跟踪文件）。注意：脚本会在一分钟内做约 4 次真实表单登录，若同实例刚频繁手动/脚本登录可能遇到登录限流（HTTP 429），稍等片刻或重启测试实例即可。脚本幂等：若数据库已完成初始化且管理员账号密码匹配，会自动跳过 `/setup` 步骤直接登录测试。
+
+### 8.4 自动化安装测试循环（AI 可通过接口自验）
 
 有站长账号后，AI 可以直接调用接口完成测试安装，无需手点后台：
 

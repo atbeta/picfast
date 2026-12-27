@@ -1,0 +1,494 @@
+#!/usr/bin/env node
+// Browser end-to-end smoke test for PicFast skins (Playwright + Chromium).
+//
+// Prerequisites:
+//   1. A running PicFast server with built frontend (`cd web && pnpm build`).
+//      Fresh DB: script tests `/setup` via UI. Existing DB with matching admin
+//      credentials: script skips setup and logs in (idempotent).
+//      Guest upload (`allow_guest_upload`) should be enabled to test guest upload.
+//   2. Playwright `playwright-core` (or `playwright`) module available to import,
+//      and a Chromium binary (`CHROME_PATH` env, or default Playwright browser cache).
+//
+// Env vars:
+//   BASE_URL               default http://127.0.0.1:18080
+//   CHROME_PATH            optional Chromium executable path
+//   PLAYWRIGHT_CORE_DIR    optional path to node_modules/playwright-core
+//   E2E_ADMIN_EMAIL        default admin@e2e.local
+//   E2E_ADMIN_PASSWORD     default E2eAdminPass123!
+//   E2E_SHOTS_DIR          default <os tmpdir>/picfast-e2e-shots
+//
+// Exit codes: 0 = all checks pass, 1 = one or more checks failed, 2 = fatal script error.
+import zlib from 'node:zlib'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { packDir } from './skin-tool.mjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+async function loadPlaywright() {
+  const candidates = []
+  if (process.env.PLAYWRIGHT_CORE_DIR) {
+    const p = process.env.PLAYWRIGHT_CORE_DIR
+    candidates.push(fs.existsSync(path.join(p, 'package.json')) ? pathToFileURL(path.join(p, 'index.js')).href : pathToFileURL(p).href)
+  }
+  candidates.push('playwright-core', 'playwright')
+  for (const c of candidates) {
+    try {
+      const m = await import(c)
+      return m.default && m.default.chromium ? m.default : m
+    } catch { /* try next */ }
+  }
+  throw new Error('Cannot import playwright-core. Install it with `npm i playwright-core` or set PLAYWRIGHT_CORE_DIR=/abs/path/to/node_modules/playwright-core')
+}
+
+const pw = await loadPlaywright()
+const { chromium, request: pwRequest } = pw
+
+const BASE = (process.env.BASE_URL || 'http://127.0.0.1:18080').replace(/\/+$/, '')
+const OUT = process.env.E2E_SHOTS_DIR || path.join(os.tmpdir(), 'picfast-e2e-shots')
+const CHROME_PATH = process.env.CHROME_PATH || undefined
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || 'admin@e2e.local'
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'E2eAdminPass123!'
+fs.mkdirSync(OUT, { recursive: true })
+
+// --- PNG generator (gradient truecolor PNG, valid CRCs) ---
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256)
+  for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[i] = c >>> 0 }
+  return t
+})()
+function crc32(buf) { let c = 0xffffffff; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+  const td = Buffer.concat([Buffer.from(type), data])
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td))
+  return Buffer.concat([len, td, crc])
+}
+function makePng(w, h, rgb) {
+  const raw = Buffer.alloc(h * (1 + w * 3))
+  for (let y = 0; y < h; y++) {
+    const rowStart = y * (1 + w * 3)
+    raw[rowStart] = 0
+    for (let x = 0; x < w; x++) {
+      const p = rowStart + 1 + x * 3
+      raw[p] = (rgb[0] + x * 0.15) % 256
+      raw[p + 1] = (rgb[1] + y * 0.2) % 256
+      raw[p + 2] = rgb[2]
+    }
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const results = []
+const failures = []
+function check(cond, label, detail = '') {
+  if (cond) {
+    results.push({ ok: true, label })
+    console.log('PASS  ' + label)
+  } else {
+    results.push({ ok: false, label, detail })
+    failures.push({ label, detail })
+    console.log('FAIL  ' + label + (detail ? ' :: ' + detail : ''))
+  }
+}
+
+const ADMIN = { name: 'E2E Admin', email: ADMIN_EMAIL, password: ADMIN_PASSWORD }
+
+function attachPageWatch(page, label) {
+  const errors = []
+  const assetFails = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  page.on('response', (res) => {
+    const url = res.url()
+    if (res.status() >= 400 && (url.includes('/skins/') || url.includes('/_skin-kit/') || /\.(js|css|woff2?)(\?|$)/.test(url))) {
+      assetFails.push(`${res.status()} ${url}`)
+    }
+  })
+  return {
+    assertClean: async (name) => {
+      check(errors.length === 0, `${name}: 0 uncaught page errors`, errors.join(' | ').slice(0, 400))
+      check(assetFails.length === 0, `${name}: 0 failed JS/CSS/font/skin-kit asset loads`, assetFails.join(' | ').slice(0, 400))
+    },
+    errors, assetFails, label,
+  }
+}
+
+async function main() {
+  // Build custom starter skin zip from internal/skin/starter via skin-tool packDir
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-e2e-skins-'))
+  const auroraSrc = path.join(tmpRoot, 'aurora-src')
+  fs.cpSync(path.resolve(__dirname, '../internal/skin/starter'), auroraSrc, { recursive: true })
+  fs.writeFileSync(path.join(auroraSrc, 'skin.yaml'), fs.readFileSync(path.join(auroraSrc, 'skin.yaml'), 'utf8').replace(/^id: .*/m, 'id: aurora'))
+  const htmlPath = path.join(auroraSrc, 'index.html')
+  fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8').replace('<title>PicFast Skin</title>', '<title>Aurora Custom Skin</title>'))
+  const auroraZip = path.join(tmpRoot, 'aurora.zip')
+  fs.writeFileSync(auroraZip, packDir(auroraSrc))
+
+  const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true })
+
+  // --- Phase 1: Setup through browser UI ---
+  const guestCtx = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+  const guest = await guestCtx.newPage()
+  attachPageWatch(guest, 'setup-guest')
+  await guest.goto(BASE + '/', { waitUntil: 'networkidle' })
+  if (new URL(guest.url()).pathname === '/setup') {
+    check(true, 'First visit to / redirects to /setup', guest.url())
+    await guest.fill('#setup-name', ADMIN.name)
+    await guest.fill('#setup-email', ADMIN.email)
+    await guest.fill('#setup-password', ADMIN.password)
+    await Promise.all([
+      guest.waitForURL((u) => u.pathname !== '/setup', { timeout: 15000 }),
+      guest.click('button[type="submit"]'),
+    ])
+    check(true, 'Setup form submitted and left /setup -> ' + guest.url())
+  } else {
+    console.log('Setup already completed; continuing with login. Landed at', guest.url())
+  }
+
+  // Login via real UI if not already authenticated
+  const alreadyAuthed = await guest.evaluate(() => !!localStorage.getItem('token'))
+  if (!alreadyAuthed) {
+    await guest.goto(BASE + '/login', { waitUntil: 'networkidle' })
+    await guest.waitForSelector('#email', { timeout: 10000 })
+    await guest.fill('#email', ADMIN.email)
+    await guest.fill('#password', ADMIN.password)
+    await guest.click('button[type="submit"]')
+    await guest.waitForFunction(() => !!localStorage.getItem('token'), null, { timeout: 15000 })
+    await guest.waitForTimeout(500)
+  }
+  const cookiesAfterSetup = await guestCtx.cookies(BASE)
+  const hasTokenCookie = cookiesAfterSetup.some((c) => c.name === 'picfast_token')
+  check(hasTokenCookie, 'Session has picfast_token cookie after setup/login')
+  const adminToken = await guest.evaluate(() => localStorage.getItem('token'))
+  check(!!adminToken, 'localStorage token present after auth')
+
+  const authHeaders = { Authorization: 'Bearer ' + adminToken, 'Content-Type': 'application/json' }
+  const adminApi = async (method, pathStr, body) => {
+    const res = await fetch(BASE + '/api/v1' + pathStr, { method, headers: authHeaders, body: body ? JSON.stringify(body) : undefined })
+    const j = await res.json()
+    return { status: res.status, data: j.data, message: j.message }
+  }
+  async function setActiveSkin(id) {
+    const r = await adminApi('PUT', '/admin/skins/active', { skin: id })
+    if (r.status !== 200) throw new Error('activate ' + id + ' failed: ' + r.status + ' ' + r.message)
+  }
+
+  // Seed member images via API (3 images)
+  const memberKeys = []
+  for (const [i, rgb] of [[0, [40, 90, 200]], [1, [200, 70, 60]], [2, [40, 150, 100]]]) {
+    const res = await fetch(BASE + '/api/v1/images', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + adminToken },
+      body: (() => { const fd = new FormData(); fd.append('file', new Blob([makePng(640, 480, rgb)], { type: 'image/png' }), `sample-${i}.png`); fd.append('permission', '1'); return fd })(),
+    })
+    const j = await res.json()
+    if (j.status) memberKeys.push(j.data.key)
+  }
+  check(memberKeys.length === 3, 'Seeded 3 member images via API', memberKeys.join(','))
+  const firstKey = memberKeys[0]
+
+  // --- Phase 2: Admin Appearance UI ---
+  const appearanceRes = await guest.goto(BASE + '/admin/appearance', { waitUntil: 'networkidle' })
+  check(appearanceRes.status() === 200 && appearanceRes.headers()['x-picfast-skin'] === undefined, 'Admin /admin/appearance served by official shell (no X-PicFast-Skin)')
+
+  // Quick install all 4 official skins through UI buttons
+  for (let i = 0; i < 4; i++) {
+    const btns = guest.locator('button', { hasText: /快速安装|Quick install/ })
+    const n = await btns.count()
+    if (n === 0) break
+    const [resp] = await Promise.all([
+      guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/install-official') && r.request().method() === 'POST'),
+      btns.first().click(),
+    ])
+    await resp.json()
+    await guest.waitForTimeout(300)
+  }
+  const listAfterOfficial = await adminApi('GET', '/admin/skins')
+  const installedIds = listAfterOfficial.data.items.map((s) => s.id)
+  check(['pop', 'muse', 'lumen', 'tint'].every((id) => installedIds.includes(id)), 'All 4 official packages quick-installed via UI buttons', installedIds.join(','))
+
+  const capText = await guest.locator('body').innerText()
+  check(capText.includes('匿名上传') || capText.includes('Guest upload'), 'Appearance cards render capability badges')
+  await guest.screenshot({ path: path.join(OUT, '00-admin-appearance.png'), fullPage: true })
+
+  // Upload third-party aurora zip through admin UI file input
+  const [auroraResp] = await Promise.all([
+    guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/install') && r.request().method() === 'POST'),
+    guest.setInputFiles('input[type="file"][accept*=".zip"]', auroraZip),
+  ])
+  check(auroraResp.status() === 200, 'Third-party starter zip uploaded & installed via admin UI (HTTP ' + auroraResp.status() + ')')
+  await guest.waitForTimeout(500)
+
+  // Activate aurora via UI button in its card, then restore default via UI button
+  const auroraCard = guest.locator('div.rounded-xl', { hasText: 'id: aurora' }).first()
+  const useBtn = auroraCard.locator('button', { hasText: /^启用$|^Activate$/ }).first()
+  if (await useBtn.count()) {
+    const [actResp] = await Promise.all([
+      guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/active') && r.request().method() === 'PUT'),
+      useBtn.click(),
+    ])
+    check(actResp.status() === 200, 'Activated third-party skin via UI card button')
+  } else {
+    check(false, 'Could not find Activate button inside aurora card')
+  }
+  const restoreBtn = guest.locator('button', { hasText: /恢复默认皮肤|Restore default skin/ }).first()
+  try {
+    await restoreBtn.waitFor({ state: 'visible', timeout: 8000 })
+    await Promise.all([
+      guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/active') && r.request().method() === 'PUT'),
+      restoreBtn.click(),
+    ])
+    await guest.waitForFunction(async () => {
+      const r = await fetch('/api/v1/admin/skins', { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } })
+      const j = await r.json()
+      return j.data && j.data.active_skin === 'default'
+    })
+  } catch (e) {}
+  check((await adminApi('GET', '/admin/skins')).data.active_skin === 'default', 'Restore-default button appears after activation and resets active skin to default')
+
+  // --- Phase 3: Skin x Route matrix ---
+  const skins = [
+    { id: 'default', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
+    { id: 'pop', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
+    { id: 'muse', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
+    { id: 'lumen', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
+    { id: 'tint', routes: ['home', 'gallery'] },
+    { id: 'aurora', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
+  ]
+  const guestHttp = await pwRequest.newContext({ baseURL: BASE })
+
+  const sharedMemberCtx = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+  const member = await sharedMemberCtx.newPage()
+  await member.goto(BASE + '/login', { waitUntil: 'networkidle' })
+  await member.waitForSelector('#email', { timeout: 10000 })
+  await member.fill('#email', ADMIN.email)
+  await member.fill('#password', ADMIN.password)
+  await member.click('button[type="submit"]')
+  await member.waitForFunction(() => window.location.pathname === '/gallery', null, { timeout: 15000 })
+  const memberLoginToken = await member.evaluate(() => localStorage.getItem('token'))
+  check(!!memberLoginToken, 'Member logged in via UI once for shared context (no login rate-limit)')
+
+  for (const s of skins) {
+    try {
+    await setActiveSkin(s.id)
+
+    // Guest home check
+    await guestHttp.get(BASE + '/') // keep session fresh (not used for cookies)
+    await guestCtx.clearCookies()
+    await guest.goto(BASE + '/login', { waitUntil: 'networkidle' })
+    await guest.evaluate(() => localStorage.clear())
+    const navResponses = []
+    const onResp = (r) => { if (r.request().isNavigationRequest() && r.request().frame() === guest.mainFrame()) navResponses.push(r) }
+    guest.on('response', onResp)
+    await guest.goto(BASE + '/', { waitUntil: 'networkidle' })
+    guest.off('response', onResp)
+    const gHomeRes = navResponses.length ? navResponses[navResponses.length - 1] : null
+    const gSkin = gHomeRes ? gHomeRes.headers()['x-picfast-skin'] : ''
+    const gFinalPath = new URL(guest.url()).pathname
+    check(gSkin === s.id && (gFinalPath === '/' || gFinalPath === '/gallery'), `[${s.id}] guest / served by expected skin (got ${gSkin}, finalPath=${gFinalPath}, navCount=${navResponses.length})`)
+    await guest.waitForTimeout(800)
+    const homeText = await guest.evaluate(() => document.body.innerText.trim().length)
+    check(homeText > 10, `[${s.id}] guest home rendered non-empty content (text len=${homeText})`)
+    const gw = attachPageWatch(guest, 'guest-' + s.id)
+    await guest.waitForTimeout(300)
+    await gw.assertClean(`[${s.id}] home`)
+
+    if (s.id === 'default' || s.id === 'pop' || s.id === 'muse' || s.id === 'lumen') {
+      await guest.screenshot({ path: path.join(OUT, `home-${s.id}.png`), fullPage: false })
+    }
+
+    // Raw HTML official shell exemptions while skin active
+    for (const p of ['/admin/appearance', '/settings/account', '/login']) {
+      const r = await guestHttp.get(BASE + p)
+      const h = await r.text()
+      check(r.status() === 200 && !r.headers()['x-picfast-skin'] && h.includes('id="root"'), `[${s.id}] ${p} never skinned (HTTP 200, official HTML)`)
+    }
+
+    // Member routes
+    const routeUrls = {
+      home: '/gallery', // logged-in home expected to redirect to /gallery; test gallery separately below
+      gallery: '/gallery',
+      upload: '/upload',
+      albums: '/albums',
+      tags: '/tags',
+      image: '/images/' + firstKey,
+    }
+    const mw = attachPageWatch(member, 'member-' + s.id)
+    for (const route of ['gallery', 'upload', 'albums', 'tags', 'image']) {
+      const url = routeUrls[route]
+      const mNavs = []
+      const onM = (r) => { if (r.request().isNavigationRequest() && r.request().frame() === member.mainFrame()) mNavs.push(r) }
+      member.on('response', onM)
+      await member.goto(BASE + url, { waitUntil: 'networkidle', timeout: 20000 })
+      member.off('response', onM)
+      const res = mNavs.length ? mNavs[mNavs.length - 1] : null
+      const actualSkin = res ? res.headers()['x-picfast-skin'] : '(none)'
+      const expectedSkin = s.routes.includes(route) ? s.id : 'default'
+      const fallbackHdr = res ? (res.headers()['x-picfast-skin-fallback'] || '') : ''
+      check(actualSkin === expectedSkin, `[${s.id}] /${route} expected skin=${expectedSkin} got=${actualSkin}` + (expectedSkin !== s.id ? ` (fallback hdr=${fallbackHdr})` : ''))
+      await member.waitForTimeout(600)
+      const len = await member.evaluate(() => document.body.innerText.trim().length)
+      check(len > 0, `[${s.id}] ${route} page body non-empty`)
+      if (route === 'gallery' && s.routes.includes('gallery')) {
+        const galImgs = await member.evaluate(() => Array.from(document.querySelectorAll('img')).filter((im) => im.naturalWidth > 0).length)
+        check(galImgs >= 3, `[${s.id}] gallery actually loaded >=3 image thumbnails (loaded=${galImgs})`)
+        await member.screenshot({ path: path.join(OUT, `gallery-${s.id}.png`), fullPage: false })
+      }
+      if (route === 'image') {
+        const detailLoaded = await member.evaluate(() => Array.from(document.querySelectorAll('img')).some((im) => im.naturalWidth > 100 && im.complete))
+        check(detailLoaded, `[${s.id}] detail page rendered a loaded <img> (naturalWidth>100)`)
+      }
+    }
+    await mw.assertClean(`[${s.id}] member routes`)
+
+    // Kit domain helpers in real browser (for skins on gallery)
+    if (s.id === 'default' || s.id === 'aurora' || s.id === 'pop') {
+      await member.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+      await member.waitForTimeout(800)
+      const kitRes = await member.evaluate(async (sampleKey) => {
+        const pf = window.PicFastKit
+        if (!pf) return { err: 'PicFastKit missing' }
+        const alb = await pf.albums.create({ name: 'Browser Kit Album' })
+        const up = await pf.images.list({ page: 1, page_size: 5 })
+        await pf.images.update(sampleKey, { album_id: alb.id })
+        const filtered = await pf.images.list({ album_id: alb.id })
+        const tag = await pf.tags.create({ name: 'e2e-tag-' + Date.now() })
+        await pf.tags.addToImage(up.items[0].id, tag.id)
+        const allTags = await pf.tags.list()
+        const strats = await pf.strategies.list()
+        const session = await pf.refreshSession()
+        await pf.images.update(sampleKey, { album_id: null }) // no-op per contract
+        await pf.albums.remove(alb.id)
+        return {
+          albumId: alb.id, filteredCount: filtered.items.length,
+          tagFound: Array.isArray(allTags) && allTags.some((t) => t.id === tag.id),
+          stratCount: strats.length, userId: session && session.id,
+        }
+      }, firstKey)
+      check(kitRes && kitRes.userId && kitRes.stratCount >= 1 && kitRes.tagFound, `[${s.id}] kit helpers (albums/images/tags/strategies/refreshSession) work in browser`, JSON.stringify(kitRes))
+    }
+
+    // Real upload cancellation in browser via delayed network route
+    if (s.id === 'default') {
+      await member.route('**/api/v1/images**', async (route) => {
+        if (route.request().method() === 'POST') {
+          await new Promise((r) => setTimeout(r, 600))
+        }
+        try { await route.continue() } catch { /* XHR aborted by client */ }
+      })
+      const cancelRes = await member.evaluate(async () => {
+        const pf = window.PicFastKit
+        const mk = (n) => new File([new Uint8Array(64 * 1024)], n, { type: 'image/png' })
+        const cancelledCb = []
+        const h = pf.upload([mk('c1.png'), mk('c2.png'), mk('c3.png')], {
+          concurrency: 1,
+          retries: 3,
+          onFileError: (err) => { if (err && err.cancelled) cancelledCb.push(err) },
+        })
+        await new Promise((r) => setTimeout(r, 150))
+        const before = h.items.map((i) => i.status)
+        h.cancel()
+        const done = await h.done
+        return { before, after: h.items.map((i) => i.status), doneLen: done.length, cbCount: cancelledCb.length }
+      })
+      await member.unroute('**/api/v1/images**')
+      check(cancelRes.before[0] === 'uploading' && cancelRes.after.every((st) => st === 'cancelled') && cancelRes.doneLen === 0 && cancelRes.cbCount === 1, 'Browser upload cancel aborts in-flight XHR and settles queue cleanly', JSON.stringify(cancelRes))
+    }
+    } catch (e) { check(false, `Unexpected exception while testing skin ${s.id}`, e.message) }
+  }
+  await guestHttp.dispose()
+  await guestCtx.close()
+
+  const memberStorageState = await sharedMemberCtx.storageState()
+  await sharedMemberCtx.close()
+
+  // --- Phase 4: Cross-page preview persistence and exit (real browser) ---
+  await setActiveSkin('default')
+  const adminCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, storageState: memberStorageState })
+  const adminPage = await adminCtx.newPage()
+  // Dismiss optional onboarding modal? none expected.
+  const prevRes = await adminPage.goto(BASE + '/?preview_skin=aurora', { waitUntil: 'networkidle' })
+  check(prevRes.headers()['x-picfast-skin'] === 'aurora', 'Preview ?preview_skin=aurora serves aurora HTML')
+  await adminPage.waitForTimeout(600)
+  check(await adminPage.locator('#pf-preview-bar').isVisible(), 'Preview floating bar is visible')
+  const previewState = await adminPage.evaluate(() => ({ preview: window.PicFastKit.boot.preview, skin: window.PicFastKit.boot.skin, title: document.title }))
+  check(previewState.preview === true && previewState.skin === 'aurora' && previewState.title.includes('Aurora Custom Skin'), 'Starter aurora JS booted with pf.boot.skin=aurora & preview=true', JSON.stringify(previewState))
+  await adminPage.screenshot({ path: path.join(OUT, 'preview-aurora-home.png') })
+
+  // Click real <a href="/gallery"> inside starter skin nav
+  const [navResp] = await Promise.all([
+    adminPage.waitForNavigation({ waitUntil: 'networkidle' }),
+    adminPage.locator('header a[href="/gallery"], .topbar a[href="/gallery"]').first().click(),
+  ])
+  const galleryBoot = await adminPage.evaluate(() => ({ skin: window.PicFastKit.boot.skin, preview: window.PicFastKit.boot.preview, route: window.PicFastKit.boot.route }))
+  check(new URL(adminPage.url()).pathname === '/gallery' && navResp.headers()['x-picfast-skin'] === 'aurora' && galleryBoot.skin === 'aurora' && galleryBoot.preview === true, 'Clicking <a href="/gallery"> inside preview keeps preview across navigation without query param', JSON.stringify(galleryBoot))
+
+  // Click Exit preview in floating bar
+  const [exitResp] = await Promise.all([
+    adminPage.waitForNavigation({ waitUntil: 'networkidle' }),
+    adminPage.locator('#pf-preview-bar a').click(),
+  ])
+  const afterExit = await adminPage.evaluate(() => ({ skin: window.PicFastKit.boot.skin, preview: window.PicFastKit.boot.preview }))
+  check(afterExit.skin === 'default' && afterExit.preview === false && exitResp.headers()['x-picfast-skin'] === 'default', 'Exit preview link clears preview cookie and returns to active default skin', JSON.stringify(afterExit))
+
+  // next param login redirect + open-redirect safety
+  const nextCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const np = await nextCtx.newPage()
+  await np.goto(BASE + '/login?next=' + encodeURIComponent('/albums'))
+  await np.fill('#email', ADMIN.email)
+  await np.fill('#password', ADMIN.password)
+  await np.click('button[type="submit"]')
+  await np.waitForFunction(() => window.location.pathname === '/albums', null, { timeout: 15000 })
+  check(new URL(np.url()).pathname === '/albums', 'Login with ?next=/albums lands on /albums (next preserved, single navigation)')
+  await nextCtx.close()
+
+  const evilCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const ep = await evilCtx.newPage()
+  await ep.goto(BASE + '/login?next=' + encodeURIComponent('//evil.example.com/phish'))
+  await ep.fill('#email', ADMIN.email)
+  await ep.fill('#password', ADMIN.password)
+  await ep.click('button[type="submit"]')
+  await ep.waitForFunction(() => window.location.pathname === '/gallery', null, { timeout: 15000 })
+  check(new URL(ep.url()).origin === BASE && new URL(ep.url()).pathname === '/gallery', 'Login with external //evil.example.com next safely falls back to /gallery')
+  await evilCtx.close()
+
+  // Guest home upload flow in real browser with default skin (guest upload enabled)
+  const gUpCtx = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+  const gUp = await gUpCtx.newPage()
+  await gUp.goto(BASE + '/', { waitUntil: 'networkidle' })
+  const pngFile = path.join(os.tmpdir(), 'pf-e2e-guest-upload.png')
+  fs.writeFileSync(pngFile, makePng(500, 400, [180, 50, 120]))
+  const fileInputCount = await gUp.locator('input[type="file"]').count()
+  if (fileInputCount > 0) {
+    const [upResp] = await Promise.all([
+      gUp.waitForResponse((r) => r.url().includes('/api/v1/upload') && r.request().method() === 'POST' && r.status() >= 200 && r.status() < 300, { timeout: 20000 }),
+      gUp.locator('input[type="file"]').first().setInputFiles(pngFile),
+    ])
+    const upBody = await upResp.json()
+    await gUp.waitForTimeout(800)
+    check(!!upBody.data && !!upBody.data.key, 'Guest uploaded image through default skin browser UI', upBody.data && upBody.data.key)
+    const bodyTxt = await gUp.evaluate(() => document.body.innerText)
+    check(bodyTxt.includes(upBody.data.links.url) || (await gUp.locator('input[value]').count()) > 0, 'Guest upload result shows link/copy UI')
+  } else {
+    check(false, 'Guest home has no file input despite allow_guest_upload=true')
+  }
+  await gUp.screenshot({ path: path.join(OUT, 'guest-after-upload-default.png') })
+
+  // Reset active skin to default for cleanliness
+  await setActiveSkin('default')
+  await browser.close()
+
+  console.log(`\n=== SUMMARY: ${results.length} checks, ${failures.length} failed ===`)
+  fs.writeFileSync(path.join(OUT, 'e2e-report.json'), JSON.stringify({ results, failures }, null, 2))
+  process.exit(failures.length ? 1 : 0)
+}
+
+main().catch((err) => { console.error('FATAL', err); process.exit(2) })
+
