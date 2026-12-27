@@ -791,8 +791,8 @@ func (q *Queries) ListImagesByUser(ctx context.Context, arg ListImagesByUserPara
 
 const updateImage = `-- name: UpdateImage :one
 UPDATE images SET
-    album_id = COALESCE($2, album_id),
-    permission = COALESCE($3, permission),
+    album_id = $2,
+    permission = $3,
     updated_at = NOW()
 WHERE id = $1
 RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text

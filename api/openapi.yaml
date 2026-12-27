@@ -2286,6 +2286,8 @@ components:
         album_id:
           type: integer
           format: int64
+          nullable: true
+          description: 'Omit to keep the current album; pass a positive album ID owned by the caller to move it; pass null to remove from any album.'
         permission:
           type: integer
           description: 'Image visibility. 0 = private, 1 = public.'

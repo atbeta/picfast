@@ -369,9 +369,28 @@ func (h *ImageHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	SuccessMessage(w, "deleted")
 }
 
+type optionalAlbumID struct {
+	Set   bool
+	Value *int64
+}
+
+func (o *optionalAlbumID) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if strings.TrimSpace(string(data)) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var v int64
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
 type updateImageRequest struct {
-	AlbumID    *int64 `json:"album_id"`
-	Permission *int16 `json:"permission"`
+	AlbumID    optionalAlbumID `json:"album_id"`
+	Permission *int16          `json:"permission"`
 }
 
 func (h *ImageHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -402,8 +421,21 @@ func (h *ImageHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	albumID := img.AlbumID
 	perm := img.Permission
-	if req.AlbumID != nil {
-		albumID = domain.PgInt8(*req.AlbumID)
+	if req.AlbumID.Set {
+		if req.AlbumID.Value == nil {
+			albumID = pgtype.Int8{}
+		} else {
+			aid := *req.AlbumID.Value
+			if aid <= 0 {
+				Fail(w, http.StatusBadRequest, "album_id must be a positive integer or null")
+				return
+			}
+			if !h.albumBelongsToUser(r.Context(), userID, aid) {
+				Fail(w, http.StatusBadRequest, "album not found or not yours")
+				return
+			}
+			albumID = domain.PgInt8(aid)
+		}
 	}
 	if req.Permission != nil {
 		perm = *req.Permission

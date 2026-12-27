@@ -17,8 +17,8 @@ DELETE FROM images WHERE key = $1;
 
 -- name: UpdateImage :one
 UPDATE images SET
-    album_id = COALESCE($2, album_id),
-    permission = COALESCE($3, permission),
+    album_id = $2,
+    permission = $3,
     updated_at = NOW()
 WHERE id = $1
 RETURNING *;
