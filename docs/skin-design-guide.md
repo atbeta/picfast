@@ -54,4 +54,5 @@ PicFast 皮肤不是换 CSS token，而是整页级独立实现。因此官方�
   - 在「设置」「管理后台」这类会进入官方壳的菜单项旁加 `↗` 小标识，提前告知这是跨壳跳转；官方壳顶栏已有的「返回图库」链接可让用户一键回到当前皮肤的 `/gallery`。
 - 建议给用户菜单触发器加 `data-testid="account-trigger"`、给管理员后台链接加 `data-testid="admin-console-link"`，方便统一做端到端回归。
 - **页脚配置与容器宽度一致性**：皮肤底部建议用 `pf.renderFooter(el)` 挂载站点页脚（页脚两组链接/文案、站点描述、`Powered by` 开关），不要丢掉站长的页脚配置；成员区并列一级 Tab 页与图片详情页应共用一致的外层容器宽度和页面标题规范，避免切页时内容区忽宽忽窄。
+- **图片显示地址与会话首屏**：页面内 `<img src>` 和取色 canvas 必须用 `pf.imageSrc` / `pf.thumbSrc`（同源相对路径），分享复制才用 `pf.link`/`links.url`，避免 `base_url` 与访问域名不一致时裂图（ORB）；顶栏首屏用 `pf.cachedSession()` 配合 `sessionReady` 占位渲染避免切页「登录」闪烁，守卫仍用 `pf.session()`。下拉菜单注意顶栏 `backdrop-filter` 需配显式 `z-index` 形成高层叠上下文，移动端面板不越出屏幕左右边界，支持 Esc 与外部点击关闭。
 - **导航、移动端网格与界面多语言**：顶栏一级导航应覆盖 `/gallery`、`/upload`、`/albums`、`/tags` 并在当前路由有激活态（漏掉 `/upload` 会让上传页无激活导航）；移动端 CSS Grid 轨道与断点覆盖统一用 `minmax(0, 1fr)` 并给网格项 `min-width: 0`，防止长文件名撑出横向滚动条；品牌名优先用 `pf.boot.app_name`，所有按钮、表头、toast 与状态栏提示都要走 `pf.messages` 双语词典并响应 `pf.onLocaleChange`（包括看似装饰性的眉题和快捷键提示）。

@@ -161,9 +161,11 @@
   };
 
   var t = pf.messages(dict);
+  var bootSessionHint = typeof pf.cachedSession === 'function' ? pf.cachedSession() : undefined;
   var state = {
     route: pf.boot.route || 'home',
-    user: null,
+    user: bootSessionHint || null,
+    sessionReady: bootSessionHint !== undefined,
     format: 'url',
     images: [],
     albums: [],
@@ -244,6 +246,10 @@
     if (!host) return;
     host.innerHTML = '';
     if (!user) {
+      if (!state.sessionReady) {
+      host.appendChild(h('span', { 'aria-hidden': 'true', style: 'display:inline-block;width:88px;height:30px;border-radius:999px;background:rgba(127,127,127,0.12)' }));
+      return;
+    }
       host.appendChild(h('a', { class: 'acc-login', href: '/login', text: t('navLogin') }));
       if (pf.boot && pf.boot.allow_registration) {
         host.appendChild(h('a', { class: 'acc-reg', href: '/register', text: t('navRegister') }));
@@ -358,7 +364,7 @@
 
   function renderHome() {
     pf.session().then(function (u) {
-      state.user = u;
+      state.user = u; state.sessionReady = true;
       updateChrome();
     });
 
@@ -462,7 +468,7 @@
 
       var grid = h('div', { class: 'results-grid' });
       state.guestResults.forEach(function (r) {
-        var imgSrc = r.result ? (r.result.links.url) : r.url;
+        var imgSrc = r.result ? pf.imageSrc(r.result) : r.url;
         var preview = h('div', { class: 'preview-box' }, [
           h('img', {
             src: imgSrc,
@@ -503,7 +509,7 @@
 
   function loadGallery() {
     pf.session().then(function (u) {
-      state.user = u;
+      state.user = u; state.sessionReady = true;
       updateChrome();
       var app = document.getElementById('app');
       app.innerHTML = '';
@@ -597,7 +603,7 @@
         }
         state.images.forEach(function (img) {
           var thumb = h('div', { class: 'sticker-thumb' }, [
-            h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' }),
+            h('img', { src: pf.thumbSrc(img), loading: 'lazy' }),
           ]);
           var badge = h('button', {
             class: 'sel-badge' + (state.selected[img.key] ? ' on' : ''), type: 'button',
@@ -690,7 +696,7 @@
       }));
       var inp = h('input', { value: pf.link(item, state.format), readonly: 'readonly', style: 'flex:1' });
       var box = h('div', { class: 'modal-card', onclick: function (e) { e.stopPropagation(); } }, [
-        h('img', { src: (item.links && item.links.url) || item.url }),
+        h('img', { src: pf.imageSrc(item) }),
         h('div', { style: 'margin-top:14px;font-weight:900;font-size:16px', text: item.origin_name }),
         fmts,
         h('div', { class: 'link-strip' }, [
@@ -770,7 +776,7 @@
 
   function requireMember(onReady) {
     pf.session().then(function (u) {
-      state.user = u;
+      state.user = u; state.sessionReady = true;
       updateChrome();
       if (!u) {
         var app = document.getElementById('app');
@@ -802,7 +808,7 @@
     });
     var card = h('div', { class: 'sticker-card' }, [
       badge,
-      h('div', { class: 'sticker-thumb' }, [h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' })]),
+      h('div', { class: 'sticker-thumb' }, [h('img', { src: pf.thumbSrc(img), loading: 'lazy' })]),
       h('div', { class: 'sticker-name', text: img.origin_name }),
       h('div', { class: 'sticker-meta', text: img.width + '×' + img.height }),
       h('button', {
@@ -1082,7 +1088,7 @@
       var grid = h('div', { class: 'results-grid' });
       rows.forEach(function (r) {
         var kids = [
-          h('div', { class: 'preview-box' }, [h('img', { src: r.result ? r.result.links.url : r.url, style: 'filter:blur(' + (r.status === 'done' ? 0 : 4) + 'px)' })]),
+          h('div', { class: 'preview-box' }, [h('img', { src: r.result ? pf.imageSrc(r.result) : r.url, style: 'filter:blur(' + (r.status === 'done' ? 0 : 4) + 'px)' })]),
           h('div', { style: 'margin-top:10px;font-size:13px;font-weight:900', text: r.file.name }),
         ];
         if (r.status === 'done') {
@@ -1114,7 +1120,7 @@
         return h('button', { class: 'fmt-chip' + (f === fmt ? ' active' : ''), type: 'button', text: f.toUpperCase(), onclick: function () { fmt = f; linkInp.value = pf.link(img, fmt); fmts.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b.textContent === f.toUpperCase()); }); } });
       }));
       var card = h('div', { class: 'pop-card', style: 'max-width:860px;margin:24px auto;padding:28px' }, [
-        h('div', { class: 'preview-box' }, [h('img', { src: img.links.url, style: 'max-height:62vh' })]),
+        h('div', { class: 'preview-box' }, [h('img', { src: pf.imageSrc(img), style: 'max-height:62vh' })]),
         h('h1', { style: 'font-size:24px;font-weight:900;margin:18px 0 6px', text: img.origin_name }),
         h('div', { style: 'color:var(--muted);font-size:13px', text: img.width + '×' + img.height + ' · ' + fmtBytes(img.size_bytes) }),
         fmts,
@@ -1144,7 +1150,7 @@
     else renderHome();
   }
 
-  pf.session().then(function (u) { state.user = u; updateChrome(); });
+  pf.session().then(function (u) { state.user = u; state.sessionReady = true; updateChrome(); });
   updateChrome();
   dispatchRoute();
   function renderSiteFooter() {

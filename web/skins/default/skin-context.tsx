@@ -29,11 +29,11 @@ export interface AlbumOption {
 }
 
 export function imageURL(img: SkinImage): string {
-  return img.links?.url || img.url || ''
+  return getKit().imageSrc(img) || img.url || ''
 }
 
 export function imageThumb(img: SkinImage): string {
-  return img.links?.thumbnail_url || img.thumbnail_url || imageURL(img)
+  return getKit().thumbSrc(img) || img.thumbnail_url || imageURL(img)
 }
 
 export function formatBytes(bytes: number): string {
@@ -116,8 +116,9 @@ export function useUploadQueueOptional() {
 
 export function SkinProviders({ children }: { children: ReactNode }) {
   const kit = getKit()
-  const [user, setUser] = useState<SkinUser | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [initialHint] = useState(() => (typeof kit.cachedSession === 'function' ? kit.cachedSession() : undefined))
+  const [user, setUser] = useState<SkinUser | null>(initialHint ?? null)
+  const [loading, setLoading] = useState(initialHint === undefined)
 
   const refresh = useCallback(async () => {
     try {

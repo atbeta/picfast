@@ -180,6 +180,8 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
 - `pf.copy(image, format?)`：复制到剪贴板并记住该格式。
 - `pf.copyText(text)`：复制任意文本（如批量拼接链接）。
 - `pf.renderFooter(container, { showDescription? }?)`：把后台配置的站点页脚安全渲染到容器里（全部用 `textContent` 写入，不拼 HTML）：两组页脚文案/链接（仅放行 http/https/mailto/根相对路径，`javascript:` 等危险协议自动降级为纯文本）、可选 `site_description`（传 `showDescription: false` 关闭），以及 `show_powered_by` 为 `true` 时的 `Powered by PicFast <版本号>`（内部请求公开接口 `/api/v1/version` 获取版本号与 `github_url`）。建议每款皮肤都在底部放一个容器调用它，保证站点的页脚配置在所有皮肤下都能展示。默认皮肤和官方四套包已全部接入；官方 React 页面（`/settings`、`/admin`、`/login` 等）也会挂载原有的 `SiteFooter` 组件。
+- `pf.cachedSession()`：同步返回当前标签页上一次 `pf.session()` 权威结果写入 `sessionStorage` 的会话提示（与当前 access token 绑定）。已登录返回用户对象，已知游客返回 `null`，完全未知返回 `undefined`。**只用于顶栏首屏绘制避免「登录」按钮闪烁，绝不能用于权限判断或路由守卫**——权威状态仍必须用 `pf.session()` 确认。配合 `sessionReady` 状态：提示未知（`undefined`）时渲染占位骨架而非登录按钮，等 `pf.session()` resolve 后再更新。
+- `pf.localURL(url)` / `pf.imageSrc(image)` / `pf.thumbSrc(image)`：返回适合**页面内 `<img src>` 或 canvas 取色**的同源展示地址（把 `/i/`、`/t/` 绝对地址转成同源相对路径，保留 `blob:`/`data:` 与外部对象存储地址不变）。**页面内显示图片请一律用 `pf.imageSrc`/`pf.thumbSrc`，不要直接把 `links.url`/`thumbnail_url` 塞给 `<img src>`**——当站点配置的 `base_url` 与访问域名不一致时，外链会打到另一台机器返回 404 `text/plain` 并触发浏览器 ORB 拦截导致全站裂图；分享/复制链接仍用 `pf.link()`。
 
 ### 亮暗与多语言
 - `pf.theme()`：当前实际生效的 `'light' | 'dark'`（皮肤 CSS 用 `html.dark` 选择器适配暗色）。

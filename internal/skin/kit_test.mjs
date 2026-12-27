@@ -9,8 +9,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const kitSrc = fs.readFileSync(path.join(__dirname, 'kit/v1.js'), 'utf8')
 const contract = JSON.parse(fs.readFileSync(path.join(__dirname, 'contract/v1.json'), 'utf8'))
 
-function createEnv(bootOverrides = {}) {
-  const store = new Map()
+function createEnv(bootOverrides = {}, sharedStorage = null) {
+  const store = (sharedStorage && sharedStorage.ls) || new Map()
+  const sessionStore = (sharedStorage && sharedStorage.ss) || new Map()
   const listeners = []
   const requests = []
   let fetchHandler = null
@@ -50,6 +51,11 @@ function createEnv(bootOverrides = {}) {
       setItem: (k, v) => store.set(k, String(v)),
       removeItem: (k) => store.delete(k),
     },
+    sessionStorage: {
+      getItem: (k) => (sessionStore.has(k) ? sessionStore.get(k) : null),
+      setItem: (k, v) => sessionStore.set(k, String(v)),
+      removeItem: (k) => sessionStore.delete(k),
+    },
     matchMedia: () => ({ matches: false, addEventListener: () => {} }),
     addEventListener: (ev, cb) => {
       winListeners[ev] = winListeners[ev] || []
@@ -57,6 +63,7 @@ function createEnv(bootOverrides = {}) {
     },
     location: {
       href: 'https://site.test/',
+      origin: 'https://site.test',
       assign: (u) => { windowObj.location.href = u },
     },
   }
@@ -113,6 +120,7 @@ function createEnv(bootOverrides = {}) {
     navigator: { language: 'en-US', clipboard: { writeText: () => Promise.resolve() } },
     FormData: MockFormData,
     XMLHttpRequest: MockXHR,
+    URL,
     URLSearchParams,
     setTimeout,
     clearTimeout,
@@ -314,6 +322,64 @@ async function run() {
     assert.equal(findAll(host2, (n) => n.className === 'pf-powered-by').length, 0, 'show_powered_by=false hides Powered by')
     assert.equal(findAll(host2, (n) => n.className === 'pf-kit-footer-desc').length, 0, 'showDescription=false hides description')
     assert.ok(host2.textContent.includes('Plain Footer Note'))
+  }
+
+  // 6. Image display URL helpers & cachedSession cross-page hint + guest cache dedup
+  {
+    const shared = { ls: new Map(), ss: new Map() }
+    const userObj = { id: 7, name: 'Alice', role: 'user', email: 'alice@example.com' }
+    const env1 = createEnv({}, shared)
+    env1.win.localStorage.setItem('token', 'header.payload.signature-abcdef-1234567890-aaaa')
+    let meCalls1 = 0
+    env1.setFetchHandler(async (url) => {
+      if (url === '/api/v1/users/me') { meCalls1++; return { status: 200, body: { status: true, data: userObj } } }
+      throw new Error('unexpected: ' + url)
+    })
+    assert.equal(env1.kit.cachedSession(), undefined, 'no session hint before first session() resolves')
+    const u1 = await env1.kit.session()
+    assert.equal(u1.id, 7)
+    assert.equal(env1.kit.cachedSession().id, 7, 'cachedSession() returns user synchronously after resolve')
+    await env1.kit.session()
+    assert.equal(meCalls1, 1, 'in-memory session cache dedups calls within 3s')
+
+    const env2 = createEnv({}, shared)
+    env2.win.localStorage.setItem('token', 'header.payload.signature-abcdef-1234567890-aaaa')
+    assert.equal(env2.kit.cachedSession().id, 7, 'fresh page load in same tab reads sessionStorage hint synchronously')
+
+    // Token changes -> hint for different token must not be used
+    env2.win.localStorage.setItem('token', 'different-token-value-9999999999')
+    assert.equal(env2.kit.cachedSession(), undefined, 'cachedSession invalidated when access token changes')
+
+    // URL helpers rewrite PicFast /i/ and /t/ links to same-origin relative paths
+    const pf = env1.kit
+    assert.equal(pf.localURL('https://wrong-base.example/i/abc.png'), '/i/abc.png')
+    assert.equal(pf.localURL('https://wrong-base.example/t/def.jpg?v=2'), '/t/def.jpg?v=2')
+    assert.equal(pf.localURL('https://site.test/i/self.png'), '/i/self.png')
+    assert.equal(pf.localURL('https://s3-bucket.example.com/media/obj.png'), 'https://s3-bucket.example.com/media/obj.png', 'external storage object URLs untouched')
+    assert.equal(pf.localURL('blob:https://site.test/uuid-1'), 'blob:https://site.test/uuid-1', 'blob preview URLs untouched')
+    assert.equal(pf.localURL('/i/rel.png'), '/i/rel.png')
+    assert.equal(pf.imageSrc({ links: { url: 'https://wrong-base.example/i/k.png' } }), '/i/k.png')
+    assert.equal(pf.thumbSrc({ thumbnail_url: 'https://wrong-base.example/t/k.jpg' }), '/t/k.jpg')
+    assert.equal(pf.thumbSrc({ links: { url: 'https://wrong-base.example/i/k.png' } }), '/i/k.png', 'thumbSrc falls back to full image link')
+
+    // Guest null caching & guest hint
+    const guestShared = { ls: new Map(), ss: new Map() }
+    const g1 = createEnv({}, guestShared)
+    let gMe = 0
+    g1.setFetchHandler(async (url) => {
+      if (url === '/api/v1/users/me') { gMe++; return { status: 401, body: { status: false, message: 'unauthorized' } } }
+      if (url === '/api/v1/auth/refresh') return { status: 401, body: { status: false, message: 'no refresh' } }
+      throw new Error('unexpected: ' + url)
+    })
+    const gu = await g1.kit.session()
+    assert.equal(gu, null)
+    assert.equal(g1.kit.cachedSession(), null, 'guest hint cached as null (not undefined)')
+    await g1.kit.session()
+    await g1.kit.session()
+    assert.equal(gMe, 1, 'guest null session result is cached in-memory (no repeated 401 storm)')
+
+    const g2 = createEnv({}, guestShared)
+    assert.equal(g2.kit.cachedSession(), null, 'next page load knows visitor is guest immediately via sessionStorage')
   }
 
   function makeHost() {

@@ -50,6 +50,8 @@ body {
 }
 
 .topbar {
+  position: relative;
+  z-index: 60;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -485,7 +487,7 @@ select.input-line option {
 }
 .acc-trigger:hover { border-color: var(--accent); }
 .acc-panel {
-  position: absolute; right: 0; top: calc(100% + 10px); width: 224px; z-index: 300;
+  position: absolute; right: 0; top: calc(100% + 10px); width: 224px; max-width: calc(100vw - 24px); z-index: 300;
   background: rgba(24, 18, 40, 0.96); color: var(--ink);
   border: 1px solid var(--line); border-top: 4px solid var(--accent);
   border-radius: 6px; box-shadow: 10px 10px 0 rgba(0, 0, 0, 0.3); padding: 8px;

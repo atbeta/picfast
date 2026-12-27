@@ -7,7 +7,7 @@ import { FolderOpen, Plus, Pencil, Trash2, Check, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { getKit } from '../kit-types'
-import { type AlbumOption } from '../skin-context'
+import { imageThumb, type AlbumOption } from '../skin-context'
 import { SkinShell } from '../layout'
 
 export function AlbumsPage() {
@@ -38,7 +38,7 @@ export function AlbumsPage() {
       if (!im.album_id) continue
       const arr = map.get(im.album_id) ?? []
       if (arr.length < 4) {
-        arr.push(im.thumbnail_url || im.links?.thumbnail_url || im.url)
+        arr.push(imageThumb(im))
         map.set(im.album_id, arr)
       }
     }

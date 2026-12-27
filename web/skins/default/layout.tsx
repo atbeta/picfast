@@ -11,7 +11,7 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
   const kit = getKit()
   const boot: KitBoot = kit.boot
   const location = useLocation()
-  const { user } = useSkinSession()
+  const { user, loading: sessionLoading } = useSkinSession()
   const queue = useUploadQueueOptional()
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => kit.theme())
   const [menuOpen, setMenuOpen] = useState(false)
@@ -31,6 +31,15 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
   }, [])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [menuOpen])
 
   const handlePaste = useCallback((e: ClipboardEvent) => {
     if (!user || !queue) return
@@ -160,6 +169,8 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
                 <button
                   type="button"
                   data-testid="account-trigger"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
                   onClick={() => setMenuOpen((v) => !v)}
                   className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card py-1 pl-2.5 pr-2 text-xs font-medium hover:bg-muted/50"
                 >
@@ -167,18 +178,19 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
                   <ChevronDown className="size-3.5 text-muted-foreground" />
                 </button>
                 {menuOpen && (
-                  <div className="pf-skin-mat absolute right-0 top-full mt-2 w-44 rounded-xl p-1.5 shadow-lg">
-                    <a href="/settings/account" className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
+                  <div role="menu" className="pf-skin-mat absolute right-0 top-full mt-2 w-44 rounded-xl p-1.5 shadow-lg">
+                    <a role="menuitem" href="/settings/account" className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
                       <span>{t('skin.settingsTitle')}</span><span className="text-xs text-muted-foreground">↗</span>
                     </a>
                     {user.role === 'admin' && (
-                      <a href="/admin" data-testid="admin-console-link" className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
+                      <a role="menuitem" href="/admin" data-testid="admin-console-link" className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
                         <span>{t('skin.adminTitle')}</span><span className="text-xs text-muted-foreground">↗</span>
                       </a>
                     )}
                     <div className="my-1 h-px bg-border/60" />
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => void kit.logout()}
                       className="block w-full rounded-lg px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
                     >
@@ -187,6 +199,8 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
                   </div>
                 )}
               </div>
+            ) : sessionLoading ? (
+              <div className="h-8 w-24 rounded-full bg-muted/50" aria-hidden="true" />
             ) : (
               <div className="flex items-center gap-2">
                 {(boot.show_login_link ?? true) && (

@@ -985,6 +985,181 @@ async function main() {
     await setActiveSkin('default')
   }
 
+
+  // --- Phase 10: Wrong base_url image display, login-flash guard, dropdown stacking/fit/Esc ---
+  {
+    const publicKey = memberKeys[0]
+    const imgApiPattern = /\/api\/v1\/(public\/)?images(\/[^/?]+)?(\?.*)?$/
+
+    async function mockWrongBaseUrl(ctx) {
+      await ctx.route('**/api/v1/**', async (route) => {
+        const req = route.request()
+        const u = new URL(req.url())
+        if (req.method() !== 'GET' || !imgApiPattern.test(u.pathname)) return route.continue()
+        const resp = await route.fetch()
+        const ct = resp.headers()['content-type'] || ''
+        if (!ct.includes('json')) return route.fulfill({ response: resp })
+        const j = await resp.json()
+        const fix = (o) => {
+          if (!o || typeof o !== 'object') return
+          for (const k of ['url', 'thumbnail_url']) {
+            if (typeof o[k] === 'string' && /^https?:\/\//.test(o[k])) o[k] = o[k].replace(/^https?:\/\/[^/]+/, 'https://wrong-base-host.invalid')
+          }
+          if (o.links) {
+            for (const k of ['url', 'thumbnail_url']) {
+              if (typeof o.links[k] === 'string' && /^https?:\/\//.test(o.links[k])) o.links[k] = o.links[k].replace(/^https?:\/\/[^/]+/, 'https://wrong-base-host.invalid')
+            }
+          }
+        }
+        if (j.data && Array.isArray(j.data.items)) j.data.items.forEach(fix)
+        else fix(j.data)
+        await route.fulfill({ response: resp, body: JSON.stringify(j), headers: { ...resp.headers(), 'content-type': 'application/json' } })
+      })
+    }
+
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+      await setActiveSkin(sid)
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: memberStorageState })
+      await ctx.addInitScript(() => localStorage.setItem('language', 'en-US'))
+      await mockWrongBaseUrl(ctx)
+      const p = await ctx.newPage()
+      await p.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+      await p.waitForTimeout(900)
+      const galImgs = await p.evaluate(() => {
+        const imgs = Array.from(document.querySelectorAll('main img')).filter((i) => i.getBoundingClientRect().width > 60)
+        return {
+          count: imgs.length,
+          loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length,
+          nonRoot: imgs.filter((i) => !/^[/#]|^blob:|^data:/.test(i.getAttribute('src') || '')).map((i) => i.getAttribute('src')),
+        }
+      })
+      check(galImgs.count > 0 && galImgs.loaded === galImgs.count && galImgs.nonRoot.length === 0, `[${sid}] gallery thumbnails load and use root-relative src even when base_url points to a wrong host`, JSON.stringify(galImgs))
+
+      if (publicKey) {
+        await p.goto(BASE + '/images/' + publicKey, { waitUntil: 'networkidle' })
+        await p.waitForTimeout(600)
+        const detImg = await p.evaluate(() => {
+          const imgs = Array.from(document.querySelectorAll('main img')).filter((i) => i.getBoundingClientRect().width > 120)
+          return { count: imgs.length, ok: imgs.some((i) => i.complete && i.naturalWidth > 100 && /^(\/|blob:)/.test(i.getAttribute('src') || '')) }
+        })
+        check(detImg.count > 0 && detImg.ok, `[${sid}] detail image loads same-origin even when base_url points to a wrong host`, JSON.stringify(detImg))
+      }
+      await ctx.close()
+    }
+
+    // Login flash: cold session hint with slow /users/me must render skeleton (no login link), warm navigation must render trigger immediately
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+      await setActiveSkin(sid)
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: memberStorageState })
+      const p = await ctx.newPage()
+      // Warm sessionStorage hint with one clean session resolution first
+      await p.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+      await p.locator('[data-testid="account-trigger"]').first().waitFor({ state: 'visible', timeout: 15000 })
+      await ctx.route('**/api/v1/users/me', async (route) => {
+        await new Promise((r) => setTimeout(r, 800))
+        await route.continue()
+      })
+      await ctx.addInitScript(() => {
+        if (window.__flashInitDone) return
+        window.__flashInitDone = true
+        const push = (state) => {
+          try {
+            const arr = JSON.parse(sessionStorage.getItem('__pfFlashLog') || '[]')
+            if (arr[arr.length - 1] !== state) {
+              arr.push(state)
+              sessionStorage.setItem('__pfFlashLog', JSON.stringify(arr.slice(-20)))
+            }
+          } catch (e) {}
+        }
+        const scan = () => {
+          const trig = document.querySelector('[data-testid="account-trigger"]')
+          const loginA = Array.from(document.querySelectorAll('header a[href="/login"], .topbar a[href="/login"], .pop-tools a[href="/login"], .l-tools a[href="/login"], .muse-controls a[href="/login"]')).find((el) => el.getBoundingClientRect().width > 0)
+          push((trig ? 'trig' : 'no-trig') + '|login=' + (loginA ? 'visible' : 'hidden'))
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+          scan()
+          new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true, characterData: true })
+        })
+      })
+
+      // Ensure init script is installed on current document (React SPA navigations do not create new documents)
+      await p.reload({ waitUntil: 'networkidle' })
+      await p.locator('[data-testid="account-trigger"]').first().waitFor({ state: 'visible', timeout: 15000 })
+
+      // 1) Warm full-page navigation via left tab link with slow session API: must never show login link, trigger immediately
+      await p.evaluate(() => sessionStorage.removeItem('__pfFlashLog'))
+      await p.evaluate(() => {
+        const a = Array.from(document.querySelectorAll('a[href="/albums"]')).find((el) => el.getBoundingClientRect().width > 0)
+        if (a) a.click()
+      })
+      await p.waitForURL('**/albums', { timeout: 15000 })
+      await p.waitForTimeout(1300)
+      const warm = await p.evaluate(() => ({
+        log: JSON.parse(sessionStorage.getItem('__pfFlashLog') || '[]'),
+        trig: !!document.querySelector('[data-testid="account-trigger"]'),
+      }))
+      check(warm.trig && warm.log.length > 0 && warm.log.every((s) => s.includes('login=hidden')), `[${sid}] slow-session tab navigation never flashes Login button`, JSON.stringify(warm))
+
+      // 2) Cold sessionStorage hint with slow session API: unknown state must show placeholder, not premature login button
+      await p.evaluate(() => sessionStorage.clear())
+      await p.evaluate(() => sessionStorage.removeItem('__pfFlashLog'))
+      await p.goto(BASE + '/gallery', { waitUntil: 'domcontentloaded' })
+      await p.waitForTimeout(350)
+      const coldEarly = await p.evaluate(() => ({
+        loginVisible: Array.from(document.querySelectorAll('header a[href="/login"], .topbar a[href="/login"], .pop-tools a[href="/login"], .l-tools a[href="/login"], .muse-controls a[href="/login"]')).some((el) => el.getBoundingClientRect().width > 0),
+        trigVisible: !!document.querySelector('[data-testid="account-trigger"]'),
+      }))
+      await p.locator('[data-testid="account-trigger"]').first().waitFor({ state: 'visible', timeout: 10000 })
+      check(!coldEarly.loginVisible && !coldEarly.trigVisible, `[${sid}] cold slow-session load shows placeholder instead of flashing Login before session resolves`, JSON.stringify(coldEarly))
+      await ctx.close()
+    }
+
+    // Dropdown stacking, viewport bounds, Escape close across all 5 skins
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+      await setActiveSkin(sid)
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: memberStorageState })
+      await ctx.addInitScript(() => localStorage.setItem('language', 'en-US'))
+      const p = await ctx.newPage()
+      for (const [vpLabel, vp] of [['desk', { width: 1440, height: 900 }], ['mob', { width: 390, height: 844 }]]) {
+        await p.setViewportSize(vp)
+        for (const route of ['/gallery', '/']) {
+          await p.goto(BASE + route, { waitUntil: 'networkidle' })
+          await p.waitForTimeout(350)
+          const trig = p.locator('[data-testid="account-trigger"]').first()
+          await trig.click()
+          await p.waitForTimeout(120)
+          const m = await p.evaluate(() => {
+            const panels = Array.from(document.querySelectorAll('.acc-panel, [role="menu"]')).filter((el) => el.getBoundingClientRect().width > 0)
+            if (!panels.length) return { open: false }
+            const panel = panels[panels.length - 1]
+            const pr = panel.getBoundingClientRect()
+            const items = Array.from(panel.querySelectorAll('a, button')).filter((it) => it.getBoundingClientRect().width > 0)
+            const bad = items.filter((it) => {
+              const ir = it.getBoundingClientRect()
+              const hit = document.elementFromPoint(ir.x + ir.width / 2, ir.y + ir.height / 2)
+              return !panel.contains(hit)
+            }).map((it) => it.textContent.trim())
+            return { open: true, left: Math.round(pr.left), right: Math.round(pr.right), winW: innerWidth, bad }
+          })
+          check(m.open && m.left >= -0.5 && m.right <= m.winW + 0.5 && m.bad.length === 0, `[${sid}] account menu on ${route} at ${vpLabel} is clickable (not occluded) and inside viewport`, JSON.stringify(m))
+          await p.keyboard.press('Escape')
+          await p.waitForTimeout(100)
+          const closedAfterEsc = await p.evaluate(() => Array.from(document.querySelectorAll('.acc-panel, [role="menu"]')).every((el) => el.getBoundingClientRect().width === 0))
+          check(closedAfterEsc, `[${sid}] account menu closes on Escape at ${vpLabel} on ${route}`)
+        }
+      }
+      if (sid === 'pop') {
+        await p.setViewportSize({ width: 390, height: 844 })
+        await p.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+        const topH = await p.evaluate(() => Math.round(document.querySelector('.pop-top').getBoundingClientRect().height))
+        check(topH <= 130, 'Pop mobile header stays compact (2 rows, not 220px 3-row stack)', 'height=' + topH)
+      }
+      await ctx.close()
+    }
+
+    await setActiveSkin('default')
+  }
+
   await browser.close()
 
   console.log(`\n=== SUMMARY: ${results.length} checks, ${failures.length} failed ===`)

@@ -7,6 +7,7 @@
   var THEME_KEY = 'theme';
   var LANG_KEY = 'language';
   var COPY_FORMAT_KEY = 'pf_copy_format';
+  var SESSION_HINT_KEY = 'pf_session_hint';
   var API_BASE = '/api/v1';
 
   function lsGet(key) {
@@ -17,6 +18,16 @@
       if (val == null) window.localStorage.removeItem(key);
       else window.localStorage.setItem(key, val);
     } catch (e) { /* ignore storage quota / disabled storage */ }
+  }
+
+  function ssGet(key) {
+    try { return window.sessionStorage.getItem(key); } catch (e) { return null; }
+  }
+  function ssSet(key, val) {
+    try {
+      if (val == null) window.sessionStorage.removeItem(key);
+      else window.sessionStorage.setItem(key, val);
+    } catch (e) { /* ignore disabled storage */ }
   }
 
   function getToken() { return lsGet(ACCESS_KEY); }
@@ -37,7 +48,9 @@
         if (!res.ok || body.status === false || !body.data || !body.data.access_token) {
           lsSet(ACCESS_KEY, null);
           sessionCache = null;
+          sessionCacheValid = false;
           sessionCacheAt = 0;
+          clearSessionHint();
           throw new Error((body && body.message) || 'session refresh failed');
         }
         lsSet(ACCESS_KEY, body.data.access_token);
@@ -129,18 +142,77 @@
 
   var sessionCache = null;
   var sessionCacheAt = 0;
+  var sessionCacheValid = false;
+
+  function sessionSig() {
+    var t = getToken();
+    return t ? ('t:' + String(t).slice(-24)) : 'guest';
+  }
+
+  function writeSessionHint(u) {
+    ssSet(SESSION_HINT_KEY, JSON.stringify({ sig: sessionSig(), u: u || null }));
+  }
+
+  function clearSessionHint() {
+    ssSet(SESSION_HINT_KEY, null);
+  }
+
+  function cachedSession() {
+    var raw = ssGet(SESSION_HINT_KEY);
+    if (!raw) return undefined;
+    try {
+      var hint = JSON.parse(raw);
+      if (!hint || hint.sig !== sessionSig()) return undefined;
+      return hint.u || null;
+    } catch (e) {
+      return undefined;
+    }
+  }
 
   function session(force) {
-    if (!force && sessionCache && Date.now() - sessionCacheAt < 3000) return Promise.resolve(sessionCache);
+    if (!force && sessionCacheValid && Date.now() - sessionCacheAt < 3000) return Promise.resolve(sessionCache);
     return api('/users/me').then(function (u) {
       sessionCache = u || null;
       sessionCacheAt = Date.now();
+      sessionCacheValid = true;
+      writeSessionHint(sessionCache);
       return sessionCache;
-    }).catch(function () {
+    }).catch(function (err) {
+      var unauth = err && (err.status === 401 || err.status === 403);
       sessionCache = null;
       sessionCacheAt = Date.now();
+      sessionCacheValid = !!unauth;
+      if (unauth) writeSessionHint(null);
       return null;
     });
+  }
+
+  function localURL(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    if (!/^https?:\/\//i.test(raw)) return raw;
+    try {
+      var u = new URL(raw);
+      var origin = (window.location && window.location.origin) || '';
+      if (origin && u.origin === origin) return u.pathname + u.search;
+      if (/^\/(i|t)\//.test(u.pathname)) return u.pathname + u.search;
+      return raw;
+    } catch (e) {
+      return raw;
+    }
+  }
+
+  function imageSrc(x) {
+    if (!x) return '';
+    if (typeof x === 'string') return localURL(x);
+    var raw = (x.links && x.links.url) || x.url || '';
+    return localURL(raw);
+  }
+
+  function thumbSrc(x) {
+    if (!x) return '';
+    if (typeof x === 'string') return localURL(x);
+    var raw = x.thumbnail_url || (x.links && x.links.thumbnail_url) || (x.links && x.links.url) || x.url || '';
+    return localURL(raw);
   }
 
   function refreshSession() {
@@ -629,11 +701,15 @@
     api: api,
     session: session,
     refreshSession: refreshSession,
+    cachedSession: cachedSession,
     upload: upload,
     link: link,
     copy: copy,
     copyText: copyToClipboard,
     renderFooter: renderFooter,
+    localURL: localURL,
+    imageSrc: imageSrc,
+    thumbSrc: thumbSrc,
     images: images,
     albums: albums,
     tags: tags,
@@ -664,10 +740,12 @@
     messages: messages,
     logout: function () {
       sessionCache = null;
+      sessionCacheValid = false;
       sessionCacheAt = 0;
       return api('/auth/logout', { method: 'POST' }).catch(function () { /* best effort */ }).finally(function () {
         lsSet(ACCESS_KEY, null);
         lsSet(REFRESH_KEY, null);
+        clearSessionHint();
         window.location.assign('/');
       });
     },

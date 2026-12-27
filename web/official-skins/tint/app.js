@@ -157,7 +157,8 @@
   };
 
   var t = pf.messages(dict);
-  var state = { items: [], format: 'url', resultEl: null };
+  var bootSessionHint = typeof pf.cachedSession === 'function' ? pf.cachedSession() : undefined;
+  var state = { items: [], format: 'url', resultEl: null, user: bootSessionHint || null, sessionReady: bootSessionHint !== undefined };
 
   function renderAccountMenu(user) {
     if (!window._accMenuBound) {
@@ -180,6 +181,10 @@
     if (!host) return;
     host.innerHTML = '';
     if (!user) {
+      if (!state.sessionReady) {
+      host.appendChild(h('span', { 'aria-hidden': 'true', style: 'display:inline-block;width:88px;height:30px;border-radius:999px;background:rgba(127,127,127,0.12)' }));
+      return;
+    }
       host.appendChild(h('a', { class: 'acc-login', href: '/login', text: t('navLogin') }));
       if (pf.boot && pf.boot.allow_registration) {
         host.appendChild(h('a', { class: 'acc-reg', href: '/register', text: t('navRegister') }));
@@ -231,11 +236,13 @@
     Array.prototype.forEach.call(links, function (a) {
       a.classList.toggle('active', a.getAttribute('data-route') === cur);
     });
-    renderAccountMenu(null);
+    renderAccountMenu(state.user);
   }
 
   function syncAuthLinks(u) {
-    renderAccountMenu(u);
+    state.user = u || null;
+    state.sessionReady = true;
+    renderAccountMenu(state.user);
   }
 
   document.getElementById('langBtn').addEventListener('click', function () {
@@ -364,6 +371,7 @@
 
   function paletteFromUrl(src, cb) {
     if (!src) return;
+    src = pf.localURL(src);
     if (paletteCache[src]) { cb(paletteCache[src]); return; }
     var img = new Image();
     img.crossOrigin = 'anonymous';
@@ -482,7 +490,7 @@
 
         if (entries.length === 1) {
           var only = entries[0];
-          var previewImg = h('img', { class: 'preview-img', src: (only.result && only.result.links && only.result.links.url) || only.url });
+          var previewImg = h('img', { class: 'preview-img', src: only.result ? pf.imageSrc(only.result) : only.url });
           if (only.status !== 'done') {
             previewImg.style.filter = 'blur(' + Math.max(2, (100 - only.progress) * 0.25) + 'px) saturate(1.6)';
           }
@@ -564,11 +572,11 @@
   // ---------------- Gallery ----------------
 
   function thumbOf(img) {
-    return img.thumbnail_url || (img.links && img.links.thumbnail_url) || (img.links && img.links.url) || img.url || '';
+    return pf.thumbSrc(img);
   }
 
   function urlOf(img) {
-    return (img.links && img.links.url) || img.url || '';
+    return pf.imageSrc(img);
   }
 
   function loginPrompt(app) {

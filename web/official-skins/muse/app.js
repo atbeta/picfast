@@ -158,9 +158,11 @@
   };
 
   var t = pf.messages(dict);
+  var bootSessionHint = typeof pf.cachedSession === 'function' ? pf.cachedSession() : undefined;
   var state = {
     route: pf.boot.route || 'home',
-    user: null,
+    user: bootSessionHint || null,
+    sessionReady: bootSessionHint !== undefined,
     view: 'wall',
     format: 'url',
     images: [],
@@ -250,6 +252,10 @@
     if (!host) return;
     host.innerHTML = '';
     if (!user) {
+      if (!state.sessionReady) {
+      host.appendChild(h('span', { 'aria-hidden': 'true', style: 'display:inline-block;width:88px;height:30px;border-radius:999px;background:rgba(127,127,127,0.12)' }));
+      return;
+    }
       host.appendChild(h('a', { class: 'acc-login', href: '/login', text: t('navLogin') }));
       if (pf.boot && pf.boot.allow_registration) {
         host.appendChild(h('a', { class: 'acc-reg', href: '/register', text: t('navRegister') }));
@@ -334,7 +340,7 @@
   // ---------------- Home ----------------
 
   function renderHome() {
-    pf.session().then(function (u) { state.user = u; updateChrome(); });
+    pf.session().then(function (u) { state.user = u; state.sessionReady = true; updateChrome(); });
     if (pf.boot.allow_guest_upload === false) {
       location.replace('/login');
       return;
@@ -415,7 +421,7 @@
       ]);
 
       items.forEach(function (it, idx) {
-        var src = it.result ? it.result.links.url : it.url;
+        var src = it.result ? pf.imageSrc(it.result) : it.url;
         var card = h('div', { class: 'muse-card', style: 'margin-bottom:36px' });
         var grid = h('div', { style: 'display:grid;grid-template-columns:1.15fr 1fr;gap:36px;align-items:center' });
         if (window.innerWidth < 860) grid.style.gridTemplateColumns = '1fr';
@@ -458,7 +464,7 @@
   function renderGallery() {
     updateChrome();
     pf.session().then(function (u) {
-      state.user = u;
+      state.user = u; state.sessionReady = true;
       updateChrome();
       var app = document.getElementById('app');
       app.innerHTML = '';
@@ -534,7 +540,7 @@
           var num = String(i + 1).padStart(3, '0');
           var plate = h('div', { class: 'plate' }, [
             h('div', { class: 'plate-frame' }, [
-              h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' }),
+              h('img', { src: pf.thumbSrc(img), loading: 'lazy' }),
             ]),
             h('div', { class: 'plate-caption' }, [
               h('span', { class: 'plate-no', text: 'No. ' + num }),
@@ -593,7 +599,7 @@
         ]),
       ]);
       var stage = h('div', { class: 'room-stage' }, [
-        h('img', { src: img.links.url }),
+        h('img', { src: pf.imageSrc(img) }),
         h('button', { class: 'room-arrow left', type: 'button', text: '←', onclick: function () { idx = (idx - 1 + state.images.length) % state.images.length; draw(); } }),
         h('button', { class: 'room-arrow right', type: 'button', text: '→', onclick: function () { idx = (idx + 1) % state.images.length; draw(); } }),
       ]);
@@ -652,7 +658,7 @@
 
   function museMemberGuard(onReady) {
     pf.session().then(function (u) {
-      state.user = u;
+      state.user = u; state.sessionReady = true;
       updateChrome();
       if (!u) {
         var app = document.getElementById('app');
@@ -670,7 +676,7 @@
 
   function musePlate(img, list, idx) {
     var plate = h('div', { class: 'plate' }, [
-      h('div', { class: 'plate-frame' }, [h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' })]),
+      h('div', { class: 'plate-frame' }, [h('img', { src: pf.thumbSrc(img), loading: 'lazy' })]),
       h('div', { class: 'plate-caption' }, [
         h('span', { class: 'plate-no', text: 'No. ' + String(idx + 1).padStart(3, '0') }),
         h('span', { class: 'plate-name', text: img.origin_name }),
@@ -945,7 +951,7 @@
         var row = h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center' });
         if (window.innerWidth < 860) row.style.gridTemplateColumns = '1fr';
         row.appendChild(h('div', { class: 'muse-img-frame' }, [
-          h('img', { src: it.result ? it.result.links.url : it.url, style: 'filter:grayscale(' + (it.status === 'done' ? 0 : (100 - it.progress)) + '%) blur(' + (it.status === 'done' ? 0 : 3) + 'px)' }),
+          h('img', { src: it.result ? pf.imageSrc(it.result) : it.url, style: 'filter:grayscale(' + (it.status === 'done' ? 0 : (100 - it.progress)) + '%) blur(' + (it.status === 'done' ? 0 : 3) + 'px)' }),
         ]));
         var col = h('div');
         if (it.status === 'done' && it.result) {
@@ -977,7 +983,7 @@
       var linkIn = h('input', { readonly: 'readonly', value: pf.link(img, fmt) });
       var grid = h('div', { style: 'display:grid;grid-template-columns:1.3fr 0.8fr;gap:44px;align-items:center;margin-top:24px' });
       if (window.innerWidth < 900) grid.style.gridTemplateColumns = '1fr';
-      grid.appendChild(h('div', { class: 'muse-img-frame' }, [h('img', { src: img.links.url })]));
+      grid.appendChild(h('div', { class: 'muse-img-frame' }, [h('img', { src: pf.imageSrc(img) })]));
       var label = h('div', { class: 'muse-card' }, [
         h('span', { class: 'muse-eyebrow', text: 'NO. ' + img.key }),
         h('h1', { class: 'serif-title', text: img.origin_name }),
@@ -1014,7 +1020,7 @@
     else renderHome();
   }
 
-  pf.session().then(function (u) { state.user = u; updateChrome(); });
+  pf.session().then(function (u) { state.user = u; state.sessionReady = true; updateChrome(); });
   updateChrome();
   dispatchMuseRoute();
   function renderSiteFooter() {

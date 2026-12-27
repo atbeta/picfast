@@ -121,6 +121,10 @@ export interface PicFastKit {
   copy: (image: unknown, format?: string) => Promise<void>
   copyText: (text: string) => Promise<void>
   renderFooter: (container: HTMLElement | null, options?: { showDescription?: boolean }) => HTMLElement | null
+  cachedSession: () => SkinUser | null | undefined
+  localURL: (url: string) => string
+  imageSrc: (imageOrUrl: unknown) => string
+  thumbSrc: (imageOrUrl: unknown) => string
   images: {
     list: (params?: {
       page?: number
