@@ -86,9 +86,7 @@ export function LoginPage() {
         setTotpChallenge(result.challenge_token)
         setTotpCode('')
         setUseRecoveryCode(false)
-        return
       }
-      window.location.assign('/gallery')
     } catch (err: unknown) {
       const raw = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
       setServerError(mapLoginApiMessage(raw, t))
@@ -117,7 +115,6 @@ export function LoginPage() {
     try {
       const factor = useRecoveryCode ? { recovery_code: totpCode.trim() } : { code: totpCode.trim() }
       await verifyTotp(totpChallenge, factor)
-      window.location.assign('/gallery')
     } catch (err: unknown) {
       const raw = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
       const key = raw?.trim().toLowerCase()

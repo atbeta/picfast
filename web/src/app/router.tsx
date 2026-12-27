@@ -62,7 +62,8 @@ function RequireAuth() {
   const location = useLocation()
   if (isLoading) return <FullScreenLoader />
   if (!isAuthenticated) {
-    return <FullPageRedirect to={`/login?next=${encodeURIComponent(location.pathname)}`} />
+    const returnTo = location.pathname + location.search
+    return <FullPageRedirect to={`/login?next=${encodeURIComponent(returnTo)}`} />
   }
   return <Outlet />
 }
@@ -76,11 +77,18 @@ function RequireAdmin() {
   return <Outlet />
 }
 
+function safeLoginNextPath(search: string): string {
+  const next = new URLSearchParams(search).get('next')
+  if (next && next.startsWith('/') && !next.startsWith('//')) return next
+  return '/gallery'
+}
+
 function RequireGuest() {
   const { isAuthenticated, isLoading } = useAuth()
+  const location = useLocation()
   if (isLoading) return <FullScreenLoader />
   if (isAuthenticated) {
-    return <FullPageRedirect to="/gallery" />
+    return <FullPageRedirect to={safeLoginNextPath(location.search)} />
   }
   return <Outlet />
 }
