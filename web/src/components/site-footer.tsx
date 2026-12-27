@@ -19,7 +19,7 @@ export function SiteFooter({ config }: { config: SiteConfig }) {
   ].filter(item => item.text && item.text.trim() !== '')
 
   return (
-    <footer className="relative z-10 mx-auto w-full max-w-[1400px] px-6 pb-[calc(2rem+env(safe-area-inset-bottom))] text-xs text-muted-foreground">
+    <footer className="relative z-10 mx-auto w-full max-w-[1360px] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] text-xs text-muted-foreground md:px-6">
       <div className="flex flex-col gap-2 border-t border-border/40 pt-4">
         {footerItems.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-3">
@@ -41,7 +41,7 @@ export function SiteFooter({ config }: { config: SiteConfig }) {
           </div>
         )}
         {config.show_powered_by && (
-          <span className="text-center">
+          <span className="whitespace-nowrap text-center">
             Powered by{' '}
             <a href={githubURL} target="_blank" rel="noreferrer" className="transition-colors hover:text-foreground">
               PicFast

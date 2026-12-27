@@ -81,7 +81,7 @@ export function UploadPage() {
               }}
               className="h-9 rounded-lg border border-input bg-card px-3 text-xs outline-none"
             >
-              <option value="none">{t('albums.noAlbum', { defaultValue: '不指定相册' })}</option>
+              <option value="none">{t('skin.noAlbum')}</option>
               {albums.map((a) => (
                 <option key={a.id} value={a.id}>{a.name}</option>
               ))}
@@ -129,7 +129,7 @@ export function UploadPage() {
             }}
           />
           <Button className="mt-5" variant="outline" size="sm" onClick={() => document.getElementById('pf-upload-page-input')?.click()}>
-            {t('skin.guestChangeImage')}
+            {t('skin.chooseImages')}
           </Button>
         </div>
 

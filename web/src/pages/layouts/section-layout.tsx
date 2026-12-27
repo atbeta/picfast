@@ -120,7 +120,7 @@ function OfficialSectionLayout({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
               <ArrowLeft className="size-3.5" />
-              {t('skin.backToGallery', { defaultValue: '返回图库' })}
+              {t('skin.backToGallery')}
             </a>
           </div>
         </div>
@@ -158,13 +158,7 @@ function OfficialSectionLayout({
           </nav>
         </aside>
         <main className={`${isSettings ? 'pf-settings-content' : 'pf-admin-content'} min-w-0`}>
-          {isSettings ? (
-            <div className="rounded-2xl border border-border/40 bg-card p-4 shadow-sm sm:p-6 md:p-8">
-              <Outlet />
-            </div>
-          ) : (
-            <Outlet />
-          )}
+          <Outlet />
         </main>
       </div>
     </div>

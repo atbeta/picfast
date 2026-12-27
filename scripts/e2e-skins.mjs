@@ -882,6 +882,109 @@ async function main() {
     await setActiveSkin('default')
   }
 
+
+  // --- Phase 9: Chrome i18n, nav parity, mobile overflow, detail & footer alignment ---
+  {
+    const listRes = await adminApi('GET', '/images?page_size=10')
+    const imgItems = (listRes.data && listRes.data.items) || []
+    const detailKey = (imgItems[0] && imgItems[0].key) || memberKeys[0]
+    if (detailKey) await adminApi('PATCH', '/images/' + detailKey, { permission: 0 })
+
+    async function memberPageAt(w, h, locale) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, storageState: memberStorageState })
+      await ctx.addInitScript((loc) => { if (!localStorage.getItem('language')) localStorage.setItem('language', loc) }, locale)
+      return { ctx, p: await ctx.newPage() }
+    }
+
+    await setActiveSkin('default')
+    {
+      const { ctx, p } = await memberPageAt(1440, 900, 'en-US')
+      await p.goto(BASE + '/upload', { waitUntil: 'networkidle' })
+      const upText = await p.locator('main').innerText()
+      check(upText.includes('No album') && !upText.includes('不指定相册') && upText.includes('Choose images'), 'Default upload uses localized No album and Choose images in en-US')
+
+      await p.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+      const galBox = await p.evaluate(() => { const r = document.querySelector('main').firstElementChild.getBoundingClientRect(); return { x: r.x, w: r.width } })
+      if (detailKey) {
+        await p.goto(BASE + '/images/' + detailKey, { waitUntil: 'networkidle' })
+        await p.waitForTimeout(300)
+        const detInfo = await p.evaluate(() => {
+          const r = document.querySelector('main').firstElementChild.getBoundingClientRect()
+          const h1 = document.querySelector('main h1')
+          return { x: r.x, w: r.width, h1: h1 ? h1.textContent : '', body: document.querySelector('main').innerText }
+        })
+        check(Math.abs(detInfo.w - galBox.w) <= 1 && Math.abs(detInfo.x - galBox.x) <= 1, 'Default image detail width matches gallery content width', JSON.stringify({ galBox, detInfo }))
+        check(!detInfo.body.includes('Image not found') && detInfo.h1.length > 0, 'Default owner can view private image detail page', detInfo.body.slice(0, 120))
+      }
+
+      await p.goto(BASE + '/settings/account', { waitUntil: 'networkidle' })
+      await p.waitForTimeout(300)
+      const align = await p.evaluate(() => {
+        const hd = document.querySelector('header > div.mx-auto').getBoundingClientRect()
+        const ft = document.querySelector('body footer').getBoundingClientRect()
+        return { hLeft: hd.left, fLeft: ft.left, hW: hd.width, fW: ft.width }
+      })
+      check(Math.abs(align.hLeft - align.fLeft) <= 1 && Math.abs(align.hW - align.fW) <= 1, 'Official settings footer container aligns with official header container', JSON.stringify(align))
+      await ctx.close()
+    }
+
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+      await setActiveSkin(sid)
+      const { ctx, p } = await memberPageAt(1440, 900, 'en-US')
+      await p.goto(BASE + '/upload', { waitUntil: 'networkidle' })
+      await p.waitForTimeout(300)
+      const navInfo = await p.evaluate(() => {
+        const links = Array.from(document.querySelectorAll('a[href="/upload"]')).filter((a) => a.getBoundingClientRect().width > 0)
+        return {
+          count: links.length,
+          active: links.some((a) => a.classList.contains('active') || a.className.includes('bg-muted')),
+          hOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        }
+      })
+      check(navInfo.count >= 1 && navInfo.active && !navInfo.hOverflow, `[${sid}] primary nav includes Upload, marks it active on /upload, and fits desktop width`, JSON.stringify(navInfo))
+
+      if (sid === 'muse') {
+        const themeTxt = await p.locator('#themeBtn').textContent()
+        check(!/[一-鿿]/.test(themeTxt || ''), 'Muse en-US theme button has no hardcoded Chinese kanji', String(themeTxt))
+      }
+      if (sid === 'lumen') {
+        const hints = await p.locator('#statusHints').textContent()
+        check(!!hints && !/[一-鿿]/.test(hints) && hints.includes('Command'), 'Lumen en-US status hints are localized and route-accurate', String(hints))
+        await Promise.all([
+          p.waitForNavigation({ waitUntil: 'networkidle', timeout: 15000 }).catch(() => {}),
+          p.click('#langBtn'),
+        ])
+        await p.waitForTimeout(300)
+        const zhHints = await p.locator('#statusHints').textContent()
+        check((zhHints || '').includes('命令'), 'Lumen status hints switch to Chinese via language toggle button', String(zhHints))
+      }
+      if (sid === 'tint') {
+        await p.goto(BASE + '/upload', { waitUntil: 'networkidle' })
+        const opts = await p.evaluate(() => Array.from(document.querySelectorAll('main select')).map((s) => (s.options[0] && s.options[0].textContent || '').trim()))
+        check(opts.includes('No album') && opts.includes('Default strategy'), 'Tint upload distinguishes No album and Default strategy labels', JSON.stringify(opts))
+        await p.goto(BASE + '/albums', { waitUntil: 'networkidle' })
+        const albText = await p.locator('main').innerText()
+        check(!albText.includes('Dissolve') && !/\d+\s+Album\b/.test(albText), 'Tint album cards use clear Delete album and image count unit labels')
+      }
+      await ctx.close()
+    }
+
+    await setActiveSkin('muse')
+    {
+      const { ctx, p } = await memberPageAt(390, 844, 'en-US')
+      for (const r of ['/gallery', '/albums', '/tags']) {
+        await p.goto(BASE + r, { waitUntil: 'networkidle' })
+        await p.waitForTimeout(300)
+        const dims = await p.evaluate(() => ({ docW: document.documentElement.scrollWidth, winW: window.innerWidth }))
+        check(dims.docW <= dims.winW + 1, `Muse ${r} has no horizontal overflow on 390px mobile with real content`, JSON.stringify(dims))
+      }
+      await ctx.close()
+    }
+
+    if (detailKey) await adminApi('PATCH', '/images/' + detailKey, { permission: 1 })
+    await setActiveSkin('default')
+  }
+
   await browser.close()
 
   console.log(`\n=== SUMMARY: ${results.length} checks, ${failures.length} failed ===`)

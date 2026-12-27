@@ -7,6 +7,7 @@
   var dict = {
     'zh-CN': {
       navHome: '00 收片',
+      navUpload: '04 批量收片',
       navGallery: '01 观片台',
       navAlbums: '02 相册',
       navTags: '03 标签',
@@ -26,7 +27,7 @@
       colQueued: '队列',
       colDone: '完成',
       copy: '复制',
-      copied: 'COPIED',
+      copied: '已复制',
       newBatch: '清空台板',
       dims: '尺寸',
       size: '字节',
@@ -66,6 +67,22 @@
       tagPh: '新标签名',
       addTagBtn: '添加标签',
       allTagsLabel: '全部图片',
+      themeLight: '浅色',
+      themeDark: '深色',
+      uploadBtnLabel: '+ 上传',
+      allAlbumsOpt: '全部相册',
+      hkCmd: '命令',
+      hkDensity: '网格',
+      hkCopy: '复制链接',
+      hkHud: '信息面板',
+      addedToast: '已加入 · ',
+      uploadingToast: '上传中…',
+      authEyebrow: '需要登录',
+      emptyEyebrow: '空台',
+      colId: 'ID',
+      colName: '名称',
+      colIntro: '简介',
+      colCount: '数量',
       noTagLabel: '暂无标签',
       uploadTitle: '批量收片台',
       permLabel: '权限',
@@ -80,6 +97,7 @@
     },
     'en-US': {
       navHome: '00 INTAKE',
+      navUpload: '04 BATCH INTAKE',
       navGallery: '01 LIGHT TABLE',
       navAlbums: '02 ALBUMS',
       navTags: '03 TAGS',
@@ -139,6 +157,22 @@
       tagPh: 'New tag name',
       addTagBtn: 'Add tag',
       allTagsLabel: 'All images',
+      themeLight: 'LIGHT',
+      themeDark: 'DARK',
+      uploadBtnLabel: '+ UPLOAD',
+      allAlbumsOpt: 'ALL ALBUMS',
+      hkCmd: 'Command',
+      hkDensity: 'Grid',
+      hkCopy: 'Copy link',
+      hkHud: 'Info HUD',
+      addedToast: 'ADDED · ',
+      uploadingToast: 'UPLOADING…',
+      authEyebrow: 'AUTH REQUIRED',
+      emptyEyebrow: 'EMPTY',
+      colId: 'ID',
+      colName: 'NAME',
+      colIntro: 'INTRO',
+      colCount: 'COUNT',
       noTagLabel: 'No tags yet',
       uploadTitle: 'Batch Intake',
       permLabel: 'PERMISSION',
@@ -286,17 +320,29 @@
   }
 
   function updateChrome() {
-    document.getElementById('brand').textContent = 'LUMEN';
+    var appName = (pf.boot.app_name || 'PicFast').trim() || 'PicFast';
+    document.getElementById('brand').textContent = appName.toUpperCase();
     var tagMap = { gallery: t('galleryTag'), image: 'SPECIMEN', home: t('homeTag'), albums: 'ALBUMS / 02', tags: 'TAGS / 03', upload: 'INTAKE / 04' };
     document.getElementById('routeTag').textContent = tagMap[route] || 'BENCH';
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
-    document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? 'DARK' : 'LIGHT';
+    document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? t('themeDark') : t('themeLight');
+    var statusLeft = document.getElementById('statusLeft');
+    if (statusLeft) statusLeft.textContent = appName + ' · SKIN API v1';
+    var statusHints = document.getElementById('statusHints');
+    if (statusHints) {
+      var hint = '⌘K ' + t('hkCmd');
+      if (route === 'gallery') hint += '  ·  [1–3] ' + t('hkDensity');
+      else if (route === 'home') hint += '  ·  [C] ' + t('hkCopy');
+      else if (route === 'image') hint += '  ·  [I] ' + t('hkHud');
+      statusHints.textContent = hint;
+    }
     var nav = document.getElementById('nav');
     nav.innerHTML = '';
     nav.appendChild(h('a', { href: '/', text: t('navHome'), class: route === 'home' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/gallery', text: t('navGallery'), class: route === 'gallery' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/albums', text: t('navAlbums'), class: route === 'albums' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/tags', text: t('navTags'), class: route === 'tags' ? 'active' : '' }));
+    nav.appendChild(h('a', { href: '/upload', text: t('navUpload'), class: route === 'upload' ? 'active' : '' }));
     renderAccountMenu(state.user);
   }
 
@@ -513,7 +559,7 @@
       app.innerHTML = '';
       if (!u) {
         app.appendChild(h('div', { class: 'bench-panel', style: 'max-width:480px;margin:60px auto;padding:36px' }, [
-          h('div', { class: 'l-eyebrow', text: 'AUTH REQUIRED' }),
+          h('div', { class: 'l-eyebrow', text: t('authEyebrow') }),
           h('h2', { class: 'l-title', text: t('needLogin') }),
           h('a', { class: 'l-btn primary', href: '/login', text: t('goLogin') }),
         ]));
@@ -528,7 +574,7 @@
         debounce = setTimeout(function () { state.keyword = searchInput.value.trim(); fetchImages(); }, 240);
       });
 
-      var albumSelect = h('select', { class: 'l-input' }, [h('option', { value: '0', text: 'ALL' })]);
+      var albumSelect = h('select', { class: 'l-input' }, [h('option', { value: '0', text: t('allAlbumsOpt') })]);
       albumSelect.addEventListener('change', function () { state.albumId = Number(albumSelect.value); fetchImages(); });
 
       var densityBtns = h('div', { class: 'seg-bar' }, [1, 2, 3].map(function (d) {
@@ -546,18 +592,10 @@
         h('div', { class: 'g-left' }, [searchInput, albumSelect]),
         h('div', { class: 'g-right' }, [
           densityBtns,
-          h('button', { class: 'l-btn', type: 'button', text: '⌘K' }),
-          h('button', { class: 'l-btn primary', type: 'button', text: '+ UPLOAD', onclick: function () { pickInput.click(); } }),
+          h('button', { class: 'l-btn primary', type: 'button', text: t('uploadBtnLabel'), onclick: function () { pickInput.click(); } }),
           pickInput,
         ]),
       ]));
-      // Fix cmd button binding (created cleanly below).
-      var toolbarBtns = app.querySelectorAll('.g-right button');
-      for (var i = 0; i < toolbarBtns.length; i++) {
-        if (toolbarBtns[i].textContent === '⌘K') {
-          toolbarBtns[i].addEventListener('click', openCommand);
-        }
-      }
       app.appendChild(gridHost);
       state._renderGrid = drawGrid;
       state._galleryUpload = galleryUpload;
@@ -588,7 +626,7 @@
         gridHost.innerHTML = '';
         if (!state.images.length) {
           gridHost.appendChild(h('div', { class: 'bench-panel', style: 'padding:80px 20px;text-align:center;color:var(--dim)' }, [
-            h('div', { class: 'l-eyebrow', text: 'EMPTY BENCH' }),
+            h('div', { class: 'l-eyebrow', text: t('emptyEyebrow') }),
             h('p', { class: 'l-sub', style: 'margin-top:12px', text: t('empty') }),
           ]));
           return;
@@ -599,10 +637,10 @@
             reticleWrap('cell-img', [
               h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' }),
               h('button', {
-                class: 'quick-copy', type: 'button', text: 'COPY ' + state.format.toUpperCase(),
+                class: 'quick-copy', type: 'button', text: t('copy') + ' ' + state.format.toUpperCase(),
                 onclick: function (e) {
                   e.stopPropagation();
-                  pf.copy(img, state.format).then(function () { toast('COPIED · ' + state.format.toUpperCase()); });
+                  pf.copy(img, state.format).then(function () { toast(t('copied') + ' · ' + state.format.toUpperCase()); });
                 },
               }),
             ], false),
@@ -632,7 +670,7 @@
             updateTopProgress();
             state.images.unshift(res);
             drawGrid();
-            toast('ADDED · ' + res.key);
+            toast(t('addedToast') + res.key);
           },
           onError: function (f, msg) {
             state.queue.forEach(function (q) { if (q.file === f) q.status = 'error'; });
@@ -699,7 +737,7 @@
       app.appendChild(h('div', { class: 'bench-panel', style: 'padding:60px;text-align:center' }, [
         h('div', { class: 'l-eyebrow', text: '404 · NOT FOUND' }),
         h('p', { class: 'l-sub', text: t('needLogin') }),
-        h('a', { class: 'l-btn', href: '/', text: '← Intake' }),
+        h('a', { class: 'l-btn', href: '/', text: '← ' + t('navHome') }),
       ]));
     });
   }
@@ -730,7 +768,7 @@
           h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, [
             fmtBar(fmt, function (f) { fmt = f; draw(); }),
             h('button', { class: 'l-keybtn', type: 'button', text: t('hudBtn') + ' [I]', onclick: function () { state.hudOn = !state.hudOn; draw(); } }),
-            h('button', { class: 'l-btn primary', type: 'button', text: 'COPY [C]', onclick: copyCur }),
+            h('button', { class: 'l-btn primary', type: 'button', text: t('copy') + ' [C]', onclick: copyCur }),
             h('button', { class: 'l-keybtn', type: 'button', text: 'ESC', onclick: closeLightbox }),
           ]),
         ]),
@@ -751,7 +789,7 @@
     function prev() { state.lbIndex = (state.lbIndex - 1 + state.images.length) % state.images.length; draw(); }
     function next() { state.lbIndex = (state.lbIndex + 1) % state.images.length; draw(); }
     function copyCur() {
-      pf.copy(state.images[state.lbIndex], fmt).then(function () { toast('COPIED · ' + fmt.toUpperCase()); });
+      pf.copy(state.images[state.lbIndex], fmt).then(function () { toast(t('copied') + ' · ' + fmt.toUpperCase()); });
     }
     state._lb = { prev: prev, next: next, copy: copyCur, hud: function () { state.hudOn = !state.hudOn; draw(); } };
     draw();
@@ -943,7 +981,7 @@
         var app = document.getElementById('app');
         app.innerHTML = '';
         app.appendChild(h('div', { class: 'bench-panel', style: 'max-width:480px;margin:60px auto;padding:36px' }, [
-          h('div', { class: 'l-eyebrow', text: 'AUTH REQUIRED' }),
+          h('div', { class: 'l-eyebrow', text: t('authEyebrow') }),
           h('h2', { class: 'l-title', text: t('needLogin') }),
           h('a', { class: 'l-btn primary', href: '/login', text: t('goLogin') }),
         ]));
@@ -957,7 +995,7 @@
     host.innerHTML = '';
     if (!items.length) {
       host.appendChild(h('div', { class: 'bench-panel', style: 'padding:60px 20px;text-align:center;color:var(--dim)' }, [
-        h('div', { class: 'l-eyebrow', text: 'EMPTY' }),
+        h('div', { class: 'l-eyebrow', text: t('emptyEyebrow') }),
         h('p', { class: 'l-sub', style: 'margin:10px 0 0', text: t('empty') }),
       ]));
       return;
@@ -968,8 +1006,8 @@
         reticleWrap('cell-img', [
           h('img', { src: (img.links && img.links.thumbnail_url) || img.thumbnail_url || img.url, loading: 'lazy' }),
           h('button', {
-            class: 'quick-copy', type: 'button', text: 'COPY',
-            onclick: function (e) { e.stopPropagation(); pf.copy(img, state.format).then(function () { toast('COPIED'); }); },
+            class: 'quick-copy', type: 'button', text: t('copy'),
+            onclick: function (e) { e.stopPropagation(); pf.copy(img, state.format).then(function () { toast(t('copied')); }); },
           }),
         ], false),
         h('div', { class: 'cell-meta' }, [
@@ -1010,10 +1048,10 @@
         var table = h('table', { class: 'spec-table bench-panel', style: 'padding:0 18px;margin-top:8px' }, [
           h('tbody', null, [
             h('tr', null, [
-              h('td', { text: 'ID', style: 'width:10%;text-align:left;color:var(--accent)' }),
-              h('td', { text: 'NAME', style: 'width:32%;text-align:left' }),
-              h('td', { text: 'INTRO', style: 'width:34%;text-align:left' }),
-              h('td', { text: 'COUNT', style: 'width:10%' }),
+              h('td', { text: t('colId'), style: 'width:10%;text-align:left;color:var(--accent)' }),
+              h('td', { text: t('colName'), style: 'width:32%;text-align:left' }),
+              h('td', { text: t('colIntro'), style: 'width:34%;text-align:left' }),
+              h('td', { text: t('colCount'), style: 'width:10%' }),
               h('td', { text: '', style: 'width:14%' }),
             ]),
           ]),
@@ -1114,7 +1152,7 @@
               onDone: function () { loadImgs(); },
               onError: function (f, msg) { toast(msg); },
             });
-            toast('UPLOADING…');
+            toast(t('uploadingToast'));
           }
           loadImgs();
         }
@@ -1138,17 +1176,19 @@
         ]),
         h('div', { class: 'g-right' }, [
           tagIn,
-          h('button', {
-            class: 'l-btn primary', type: 'button', text: t('addTagBtn'),
-            onclick: function () {
-              if (!tagIn.value.trim()) return;
-              pf.api('/tags', { method: 'POST', body: { name: tagIn.value.trim(), type: 'user' } }).then(function () { tagIn.value = ''; loadTags(null); }).catch(function (e) { toast(e.message); });
-            },
-          }),
+          h('button', { class: 'l-btn primary', type: 'button', text: t('addTagBtn'), onclick: submitTag }),
         ]),
       ]));
       app.appendChild(bar);
       app.appendChild(gridHost);
+
+      function submitTag() {
+        if (!tagIn.value.trim()) return;
+        pf.api('/tags', { method: 'POST', body: { name: tagIn.value.trim(), type: 'user' } }).then(function () { tagIn.value = ''; loadTags(null); }).catch(function (e) { toast(e.message); });
+      }
+      tagIn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); submitTag(); }
+      });
 
       function loadImgs(params) {
         pf.api('/images', { params: Object.assign({ page: 1, page_size: 60 }, params || {}) }).then(function (d) {
@@ -1269,7 +1309,7 @@
       items.filter(function (it) { return it.status === 'done' && it.result; }).slice(-5).forEach(function (it) {
         panel.appendChild(h('div', { class: 'l-copy-row' }, [
           h('input', { readonly: 'readonly', value: it.result.links.url }),
-          h('button', { class: 'l-btn primary', type: 'button', text: t('copy'), onclick: function () { pf.copy(it.result, 'url').then(function () { toast('COPIED'); }); } }),
+          h('button', { class: 'l-btn primary', type: 'button', text: t('copy'), onclick: function () { pf.copy(it.result, 'url').then(function () { toast(t('copied')); }); } }),
         ]));
       });
       panel.appendChild(h('div', { style: 'display:flex;gap:8px;margin-top:18px' }, [

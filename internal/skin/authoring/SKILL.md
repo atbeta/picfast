@@ -174,6 +174,14 @@ All methods use same-origin cookie auth and localStorage `token`/`refresh_token`
 
 To list images by a tag from URL query (e.g. `/gallery?tag_ids=12` or `/gallery?tag_ids=12,15`): parse with `new URLSearchParams(location.search).get('tag_ids')`, convert to `number[]` or pass CSV string to `pf.images.list({ tag_ids })`.
 
+### Layout, navigation & chrome checklist (avoid these common regressions)
+
+- **Brand & chrome text**: show `pf.boot.app_name` as the site brand (do not hardcode the skin ID/name over the site's configured name). Put every user-facing button, form label, toast, and status-bar hint into `pf.messages({ 'zh-CN': ..., 'en-US': ... })` — never hardcode Chinese in only one dict or leave English literals in JS for Chinese UI. Re-apply `textContent` chrome labels inside `pf.onLocaleChange`.
+- **Primary nav covers member routes**: include links for `/gallery`, `/upload`, `/albums`, `/tags` (plus your home `/` if it differs from gallery) in the persistent header nav and apply your active class by matching `pf.boot.route` / `location.pathname`. Missing `/upload` from nav leaves users stranded and `/upload` without an active tab.
+- **Container width parity**: keep `<main>` and inner page wrappers consistent across sibling member tabs and image detail (`max-w-*` jumps feel broken when switching tabs). Align any footer hairline/container with the same horizontal padding and max-width.
+- **Responsive grids**: use `minmax(0, 1fr)` tracks (including inside mobile `@media` overrides, where bare `1fr` reverts to `min-content` and overflows on long filenames), add `min-width: 0` on grid/flex children, and `max-w-full` on detail `<img>` tags. Test 390px width with 40-character filenames.
+- **Detail pages**: for `/images/{key}`, load `pf.session()` and call `pf.images.get(key)` for logged-in users (so owners can view their private images and get full data) and `pf.images.publicGet(key)` for guests, falling back to `publicGet` on error. Render metadata/tags via `pf.tags.forImage(img.id)` when relevant.
+
 ## 8. Recommended Reference Pattern
 
 Minimal per-page bootstrap pattern:

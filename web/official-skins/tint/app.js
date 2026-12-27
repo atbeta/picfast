@@ -3,6 +3,12 @@
 
   var pf = window.PicFastKit;
 
+  function fmtImageCount(n) {
+    n = Number(n) || 0;
+    var zh = (pf.locale() || '').toLowerCase().indexOf('zh') === 0;
+    return zh ? (n + ' 张图片') : (n + (n === 1 ? ' image' : ' images'));
+  }
+
   function fmtBytes(b) {
     if (!b || b <= 0) return '0 B';
     var kb = 1024, mb = kb * 1024, gb = mb * 1024;
@@ -58,14 +64,17 @@
       permLabel: '可见性',
       publicPerm: '公开',
       privatePerm: '私有',
-      defaultOpt: '默认',
+      defaultOpt: '默认策略',
+      noAlbumOpt: '不指定相册',
+      openAlbumBtn: '查看图片',
+      guestCapLabel: '游客上传容量上限 ',
       albumsTitle: '玻璃相册',
       albumsLead: '把同一色系的片段收进同一扇窗。',
       newAlbumPh: '相册名称',
       introPh: '一句话描述（可选）',
       createAlbum: '新建相册',
-      deleteAlbum: '解散',
-      confirmDeleteAlbum: '解散这个相册？图片本身不会被删除。',
+      deleteAlbum: '删除相册',
+      confirmDeleteAlbum: '删除这个相册？相册内的图片会保留在图库中。',
       tagsTitle: '色彩标签',
       tagsLead: '点击色签，筛出同主题的照片。',
       newTagPh: '新标签名称',
@@ -120,14 +129,17 @@
       permLabel: 'Visibility',
       publicPerm: 'Public',
       privatePerm: 'Private',
-      defaultOpt: 'Default',
+      defaultOpt: 'Default strategy',
+      noAlbumOpt: 'No album',
+      openAlbumBtn: 'View images',
+      guestCapLabel: 'Guest upload limit ',
       albumsTitle: 'Glass Albums',
       albumsLead: 'Frame related moments behind the same window.',
       newAlbumPh: 'Album name',
       introPh: 'Short description (optional)',
       createAlbum: 'New album',
-      deleteAlbum: 'Dissolve',
-      confirmDeleteAlbum: 'Dissolve this album? Images inside are not deleted.',
+      deleteAlbum: 'Delete album',
+      confirmDeleteAlbum: 'Delete this album? Images inside will be kept in your gallery.',
       tagsTitle: 'Color Tags',
       tagsLead: 'Click a swatch tag to filter matching photos.',
       newTagPh: 'New tag name',
@@ -404,6 +416,7 @@
     var app = document.getElementById('app');
     app.innerHTML = '';
     var listBox = h('div');
+    var guestCapLine = null;
     var leftChildren = [
       h('h1', { class: 'display', text: t('heroTitle') }),
       h('p', { class: 'lead', text: t('heroLead') }),
@@ -412,9 +425,11 @@
       ]),
     ];
     if (pf.boot && pf.boot.guest_capacity_bytes) {
-      leftChildren.push(h('p', { class: 'lead', style: 'font-size:12px;margin-top:20px' }, [
-        fmtBytes(pf.boot.guest_capacity_bytes),
-      ]));
+      guestCapLine = h('p', { class: 'lead', style: 'font-size:12px;margin-top:20px' }, [
+        t('guestCapLabel') + fmtBytes(pf.boot.guest_capacity_bytes),
+      ]);
+      leftChildren.push(guestCapLine);
+      pf.session().then(function (u) { if (u && guestCapLine) guestCapLine.style.display = 'none'; }).catch(function () {});
     }
 
     var fileInput = h('input', { type: 'file', accept: 'image/*', multiple: 'multiple', style: 'display:none' });
@@ -758,7 +773,7 @@
       var strategySel = h('select', { class: 'input-line', onchange: function (e) { strategyId = e.target.value ? Number(e.target.value) : null; } },
         h('option', { value: '', text: t('defaultOpt') }));
       var albumSel = h('select', { class: 'input-line', onchange: function (e) { albumId = e.target.value ? Number(e.target.value) : null; } },
-        h('option', { value: '', text: t('defaultOpt') }));
+        h('option', { value: '', text: t('noAlbumOpt') }));
       var permSel = h('select', { class: 'input-line', onchange: function (e) { permission = Number(e.target.value); } }, [
         h('option', { value: '1', text: t('publicPerm') }),
         h('option', { value: '0', text: t('privatePerm') }),
@@ -883,11 +898,14 @@
               var card = h('div', { class: 'pane pane-accent', style: 'padding:18px' }, [
                 mosaic,
                 h('a', { href: '/gallery?album_id=' + a.id, text: a.name, style: 'color:var(--ink);font-size:18px;font-weight:800;text-decoration:none' }),
-                h('p', { class: 'lead', style: 'font-size:12px;margin:6px 0 12px;min-height:34px', text: (a.intro || '') + (a.intro ? ' · ' : '') + (a.image_num || 0) + ' ' + t('albumLabel') }),
-                h('div', { style: 'display:flex;gap:8px' }, [
-                  h('a', { class: 'btn secondary', href: '/gallery?album_id=' + a.id, text: t('galleryTitle') }),
+                h('div', { style: 'margin:6px 0 12px;min-height:36px' }, [
+                  a.intro ? h('p', { class: 'lead', style: 'font-size:12px;margin:0 0 3px', text: a.intro }) : null,
+                  h('p', { class: 'lead', style: 'font-size:12px;margin:0;white-space:nowrap;opacity:0.8', text: fmtImageCount(a.image_num) }),
+                ]),
+                h('div', { style: 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px' }, [
+                  h('a', { class: 'btn secondary', style: 'padding:10px 8px;font-size:13px', href: '/gallery?album_id=' + a.id, text: t('openAlbumBtn') }),
                   h('button', {
-                    class: 'btn secondary', type: 'button', text: t('deleteAlbum'), style: 'color:#ff9aa8',
+                    class: 'btn secondary', type: 'button', text: t('deleteAlbum'), style: 'color:#ff9aa8;padding:10px 8px;font-size:13px',
                     onclick: function () {
                       if (!window.confirm(t('confirmDeleteAlbum'))) return;
                       pf.albums.remove(a.id).then(load).catch(function (e) { alert(e.message || t('saveFailed')); });

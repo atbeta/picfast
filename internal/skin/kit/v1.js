@@ -529,8 +529,14 @@
       if (showDesc && desc) {
         metaRow.appendChild(footerEl('span', 'pf-kit-footer-desc', desc));
       }
+      if (showDesc && desc && showPowered) {
+        var sep = footerEl('span', 'pf-kit-footer-sep', '·');
+        sep.style.opacity = '0.55';
+        metaRow.appendChild(sep);
+      }
       if (showPowered) {
         var powered = footerEl('span', 'pf-powered-by');
+        powered.style.whiteSpace = 'nowrap';
         if (document.createTextNode) powered.appendChild(document.createTextNode('Powered by '));
         else powered.textContent = 'Powered by ';
         var gh = footerEl('a', 'pf-powered-by-link', 'PicFast');
@@ -538,6 +544,7 @@
         gh.target = '_blank';
         gh.rel = 'noreferrer';
         gh.style.color = 'inherit';
+        gh.style.textDecoration = 'none';
         powered.appendChild(gh);
         var verSpan = footerEl('span', 'pf-powered-by-version', '');
         powered.appendChild(verSpan);

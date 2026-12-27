@@ -8,6 +8,7 @@
     'zh-CN': {
       navHome: '序厅',
       navGallery: '馆藏展廊',
+      navUpload: '上传作品',
       navAlbums: '专题展',
       navTags: '标签索引',
       navSettings: '设置',
@@ -51,7 +52,13 @@
       addTagBtn: '收录标签',
       allTagsLabel: '全部作品',
       noTags: '尚未收录标签',
-      exhibitionsEyebrow: 'SPECIAL EXHIBITIONS',
+      exhibitionsEyebrow: '特别展览',
+      membersOnlyEyebrow: '会员专享',
+      labelEyebrow: '展签',
+      tagsEyebrow: '标签索引',
+      intakeFrameEyebrow: '呈入画框',
+      acqEyebrow: '作品入藏',
+      loadFailedWorks: '作品加载失败',
       newExhibition: '筹备新专题展',
       albumNamePh: '展览名称',
       albumIntroPh: '展览前言（可选）',
@@ -76,6 +83,7 @@
     'en-US': {
       navHome: 'Foyer',
       navGallery: 'Exhibition',
+      navUpload: 'Upload',
       navAlbums: 'Albums',
       navTags: 'Tag Index',
       navSettings: 'Settings',
@@ -120,6 +128,12 @@
       allTagsLabel: 'All works',
       noTags: 'No tags recorded yet',
       exhibitionsEyebrow: 'SPECIAL EXHIBITIONS',
+      membersOnlyEyebrow: 'MEMBERS ONLY',
+      labelEyebrow: 'EXHIBITION LABEL',
+      tagsEyebrow: 'INDEX OF MOTIFS',
+      intakeFrameEyebrow: 'INTAKE FRAME',
+      acqEyebrow: 'ACQUISITIONS',
+      loadFailedWorks: 'Failed to load works',
       newExhibition: 'New exhibition',
       albumNamePh: 'Exhibition title',
       albumIntroPh: 'Curator note (optional)',
@@ -277,12 +291,13 @@
     document.documentElement.classList.toggle('dark', isDark);
     try { document.documentElement.style.colorScheme = isDark ? 'dark' : 'light'; } catch (e) {}
     document.getElementById('brand').textContent = ((pf.boot.app_name || 'PicFast')).toUpperCase();
-    document.getElementById('themeBtn').textContent = isDark ? '夜 · Night' : '昼 · Day';
+    document.getElementById('themeBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? (isDark ? '夜间' : '日间') : (isDark ? 'Night' : 'Day');
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
     var nav = document.getElementById('nav');
     nav.innerHTML = '';
     nav.appendChild(h('a', { href: '/', text: t('navHome'), class: state.route === 'home' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/gallery', text: t('navGallery'), class: state.route === 'gallery' ? 'active' : '' }));
+    nav.appendChild(h('a', { href: '/upload', text: t('navUpload'), class: state.route === 'upload' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/albums', text: t('navAlbums'), class: state.route === 'albums' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/tags', text: t('navTags'), class: state.route === 'tags' ? 'active' : '' }));
     renderAccountMenu(state.user);
@@ -449,7 +464,7 @@
       app.innerHTML = '';
       if (!u) {
         app.appendChild(h('div', { class: 'muse-card', style: 'max-width:560px;margin:70px auto;text-align:center' }, [
-          h('span', { class: 'muse-eyebrow', text: 'MEMBERS ONLY' }),
+          h('span', { class: 'muse-eyebrow', text: t('membersOnlyEyebrow') }),
           h('h2', { class: 'serif-title', text: t('needLogin') }),
           h('div', { style: 'margin-top:26px' }, [h('a', { class: 'gold-btn', href: '/login', text: t('goLogin') })]),
         ]));
@@ -477,15 +492,15 @@
           h('span', { class: 'muse-eyebrow', text: t('eyebrow') }),
           h('h1', { class: 'masthead-title', text: t('collection') }),
         ]),
-        h('div', { style: 'text-align:right' }, [
+        h('div', { class: 'masthead-side' }, [
           countLabel,
           viewBtns,
         ]),
       ]));
       app.appendChild(albumHost);
-      app.appendChild(h('p', { class: 'muse-muted', style: 'margin:-26px 0 30px;font-size:12px', text: t('dropHint') }));
-      app.appendChild(h('div', { style: 'margin-bottom:28px' }, [
-        h('button', { class: 'gold-btn', type: 'button', text: t('uploadBtn'), onclick: function () { fileInput.click(); } }),
+      app.appendChild(h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 28px;padding:14px 18px;border:1px solid var(--line);background:var(--panel)' }, [
+        h('p', { class: 'muse-muted', style: 'margin:0;font-size:12px', text: t('dropHint') }),
+        h('button', { class: 'gold-btn', type: 'button', style: 'margin:0', text: t('uploadBtn'), onclick: function () { fileInput.click(); } }),
       ]));
       app.appendChild(fileInput);
       app.appendChild(gridHost);
@@ -505,7 +520,7 @@
         countLabel.textContent = t('worksCount').replace('{n}', String(state.total));
         drawPlates();
       }).catch(function () {
-        gridHost.appendChild(h('p', { class: 'muse-muted', text: 'Failed to load works' }));
+        gridHost.appendChild(h('p', { class: 'muse-muted', text: t('loadFailedWorks') }));
       });
 
       function drawPlates() {
@@ -643,7 +658,7 @@
         var app = document.getElementById('app');
         app.innerHTML = '';
         app.appendChild(h('div', { class: 'muse-card', style: 'max-width:560px;margin:70px auto;text-align:center' }, [
-          h('span', { class: 'muse-eyebrow', text: 'MEMBERS ONLY' }),
+          h('span', { class: 'muse-eyebrow', text: t('membersOnlyEyebrow') }),
           h('h2', { class: 'serif-title', text: t('needLogin') }),
           h('div', { style: 'margin-top:26px' }, [h('a', { class: 'gold-btn', href: '/login', text: t('goLogin') })]),
         ]));
@@ -692,7 +707,7 @@
           var nameIn = h('input', { value: editing ? editing.name : '', placeholder: t('albumNamePh'), style: inStyles('width:100%;margin-bottom:14px') });
           var introIn = h('input', { value: editing ? (editing.intro || '') : '', placeholder: t('albumIntroPh'), style: inStyles('width:100%;margin-bottom:20px') });
           formBox = h('div', { class: 'muse-card', style: 'margin:0 0 32px' }, [
-            h('span', { class: 'muse-eyebrow', text: 'EXHIBITION LABEL' }),
+            h('span', { class: 'muse-eyebrow', text: t('labelEyebrow') }),
             nameIn, introIn,
             h('div', { style: 'display:flex;gap:20px' }, [
               h('button', {
@@ -807,26 +822,28 @@
       app.innerHTML = '';
       var links = h('div', { class: 'album-links', style: 'margin-bottom:36px' });
       var grid = h('div', { class: 'plates-grid' });
-      var tagIn = h('input', { placeholder: t('newTagPh'), style: inStyles('width:240px;margin-right:16px') });
+      var tagIn = h('input', { class: 'muse-tag-input', placeholder: t('newTagPh'), style: inStyles('width:210px;margin:0;max-width:100%') });
 
       app.appendChild(h('div', { class: 'masthead' }, [
         h('div', null, [
-          h('span', { class: 'muse-eyebrow', text: 'INDEX OF MOTIFS' }),
+          h('span', { class: 'muse-eyebrow', text: t('tagsEyebrow') }),
           h('h1', { class: 'masthead-title', text: t('tagsIndexTitle') }),
         ]),
-        h('div', null, [
+        h('div', { class: 'muse-tag-form' }, [
           tagIn,
-          h('button', {
-            class: 'gold-btn', type: 'button', text: t('addTagBtn'),
-            onclick: function () {
-              if (!tagIn.value.trim()) return;
-              pf.api('/tags', { method: 'POST', body: { name: tagIn.value.trim(), type: 'user' } }).then(function () { tagIn.value = ''; loadTags(); }).catch(function (e) { toast(e.message); });
-            },
-          }),
+          h('button', { class: 'gold-btn', type: 'button', style: 'margin:0', text: t('addTagBtn'), onclick: submitTag }),
         ]),
       ]));
       app.appendChild(links);
       app.appendChild(grid);
+
+      function submitTag() {
+        if (!tagIn.value.trim()) return;
+        pf.api('/tags', { method: 'POST', body: { name: tagIn.value.trim(), type: 'user' } }).then(function () { tagIn.value = ''; loadTags(); }).catch(function (e) { toast(e.message); });
+      }
+      tagIn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); submitTag(); }
+      });
 
       function loadImgs(params) {
         pf.api('/images', { params: Object.assign({ page: 1, page_size: 48 }, params || {}) }).then(function (d) {
@@ -873,7 +890,7 @@
 
     var fileInput = h('input', { type: 'file', accept: 'image/*', multiple: 'multiple', style: 'display:none' });
     var drop = h('div', { class: 'muse-drop' }, [
-      h('span', { class: 'muse-eyebrow', text: 'INTAKE FRAME' }),
+      h('span', { class: 'muse-eyebrow', text: t('intakeFrameEyebrow') }),
       h('div', { class: 'serif-title', style: 'font-size:28px', text: t('drop') }),
       h('span', { class: 'gold-btn', text: t('browse') }),
     ]);
@@ -893,7 +910,7 @@
       fileInput.value = '';
     });
 
-    app.appendChild(h('span', { class: 'muse-eyebrow', text: 'ACQUISITIONS' }));
+    app.appendChild(h('span', { class: 'muse-eyebrow', text: t('acqEyebrow') }));
     app.appendChild(h('h1', { class: 'masthead-title', text: t('uploadHallTitle') }));
     app.appendChild(h('p', { class: 'muse-lead', style: 'margin-top:16px', text: t('uploadHallSub') }));
     app.appendChild(h('div', { style: 'margin-bottom:28px' }, [albumSel, permSel]));

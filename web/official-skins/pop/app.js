@@ -17,6 +17,7 @@
     'zh-CN': {
       navHome: '玩图首页',
       navGallery: '我的贴纸墙',
+      navUpload: '上传',
       navAlbums: '相册',
       navTags: '标签',
       navSettings: '设置',
@@ -68,6 +69,12 @@
       confirmDelAlbum: '确定删除这个相册吗？',
       tagsTitle: '标签收集册',
       newTagPh: '输入新标签名',
+      tagBookBadge: '标签册',
+      badgePrivate: '私密贴纸',
+      badgeCollection: '贴纸合集',
+      badgeAlbums: '相册盒子',
+      badgeUpload: '上传派对',
+      uploadingToast: '上传中…',
       addTag: '贴标签',
       tagEmpty: '还没有标签，先贴一个吧！',
       tagHint: '点一个标签看贴有它的贴纸',
@@ -82,6 +89,7 @@
     'en-US': {
       navHome: 'Playground',
       navGallery: 'My Sticker Wall',
+      navUpload: 'Upload',
       navAlbums: 'Albums',
       navTags: 'Tags',
       navSettings: 'Settings',
@@ -133,6 +141,12 @@
       confirmDelAlbum: 'Delete this album?',
       tagsTitle: 'Tag Book',
       newTagPh: 'New tag name',
+      tagBookBadge: 'TAG BOOK',
+      badgePrivate: 'PRIVATE WALL',
+      badgeCollection: 'STICKER COLLECTION',
+      badgeAlbums: 'ALBUM BOXES',
+      badgeUpload: 'UPLOAD PARTY',
+      uploadingToast: 'Uploading…',
       addTag: 'Add tag',
       tagEmpty: 'No tags yet — create your first one!',
       tagHint: 'Pick a tag to see its stickers',
@@ -271,6 +285,7 @@
     nav.innerHTML = '';
     nav.appendChild(h('a', { href: '/', text: t('navHome'), class: state.route === 'home' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/gallery', text: t('navGallery'), class: state.route === 'gallery' ? 'active' : '' }));
+    nav.appendChild(h('a', { href: '/upload', text: t('navUpload'), class: state.route === 'upload' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/albums', text: t('navAlbums'), class: state.route === 'albums' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/tags', text: t('navTags'), class: state.route === 'tags' ? 'active' : '' }));
     renderAccountMenu(state.user);
@@ -380,13 +395,18 @@
       if (fs.length) startGuest(fs);
     });
 
+    var guestBadge = h('span', { class: 'sticker', text: t('badge') });
+    var guestCapPill = h('span', { class: 'sticker alt', style: 'margin:0', text: fmtBytes(pf.boot.guest_capacity_bytes) + ' MAX' });
+    pf.session().then(function (u) {
+      if (u) { guestBadge.style.display = 'none'; guestCapPill.style.display = 'none'; }
+    }).catch(function () {});
     var heroLeft = h('div', null, [
-      h('span', { class: 'sticker', text: t('badge') }),
+      guestBadge,
       h('h1', { class: 'pop-title' }, [t('titleA'), h('br'), h('span', { class: 'hl', text: t('titleB') })]),
       h('p', { class: 'pop-sub', text: t('lead') }),
       h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, [
         h('a', { href: '/gallery', class: 'btn-pop pink', text: t('navGallery') + ' →' }),
-        h('span', { class: 'sticker alt', style: 'margin:0', text: fmtBytes(pf.boot.guest_capacity_bytes) + ' MAX' }),
+        guestCapPill,
       ]),
     ]);
 
@@ -489,7 +509,7 @@
       app.innerHTML = '';
       if (!u) {
         app.appendChild(h('div', { class: 'pop-card', style: 'max-width:520px;margin:60px auto;text-align:center;padding:40px' }, [
-          h('div', { class: 'sticker', text: 'PRIVATE WALL' }),
+          h('div', { class: 'sticker', text: t('badgePrivate') }),
           h('h1', { style: 'font-size:30px;font-weight:900;margin:6px 0 12px', text: t('needLoginTitle') }),
           h('p', { class: 'pop-sub', style: 'margin:0 auto 22px', text: t('needLoginSub') }),
           h('a', { href: '/login', class: 'btn-pop', text: t('goLogin') }),
@@ -520,7 +540,7 @@
 
       app.appendChild(h('div', { class: 'gallery-bar' }, [
         h('div', null, [
-          h('span', { class: 'sticker alt', text: 'STICKER COLLECTION' }),
+          h('span', { class: 'sticker alt', text: t('badgeCollection') }),
           h('h1', { class: 'pop-title', style: 'font-size:38px;margin-bottom:6px', text: t('galleryTitle') }),
           h('p', { class: 'pop-sub', style: 'margin:0', text: t('galleryLead') }),
         ]),
@@ -756,7 +776,7 @@
         var app = document.getElementById('app');
         app.innerHTML = '';
         app.appendChild(h('div', { class: 'pop-card', style: 'max-width:520px;margin:60px auto;text-align:center;padding:40px' }, [
-          h('div', { class: 'sticker', text: 'PRIVATE WALL' }),
+          h('div', { class: 'sticker', text: t('badgePrivate') }),
           h('h1', { style: 'font-size:30px;font-weight:900;margin:6px 0 12px', text: t('needLoginTitle') }),
           h('p', { class: 'pop-sub', style: 'margin:0 auto 22px', text: t('needLoginSub') }),
           h('a', { href: '/login', class: 'btn-pop', text: t('goLogin') }),
@@ -843,7 +863,7 @@
 
         root.appendChild(h('div', { class: 'gallery-bar' }, [
           h('div', null, [
-            h('span', { class: 'sticker', text: 'ALBUM BOXES' }),
+            h('span', { class: 'sticker', text: t('badgeAlbums') }),
             h('h1', { class: 'pop-title', style: 'font-size:38px;margin-bottom:6px', text: t('albumsTitle') }),
             h('p', { class: 'pop-sub', style: 'margin:0', text: t('albumsSub') }),
           ]),
@@ -925,7 +945,7 @@
             onDone: function () { loadImgs(); },
             onError: function (f, msg) { toast(msg); },
           });
-          toast('Uploading…');
+          toast(t('uploadingToast'));
         }
         state._popAlbumUpload = uploadInto;
         loadImgs();
@@ -944,24 +964,26 @@
       var gridHost = h('div', { class: 'pop-grid', style: 'margin-top:20px' });
       var tagInput = h('input', { placeholder: t('newTagPh'), style: 'height:42px;border:2.5px solid var(--line);border-radius:999px;padding:0 16px;background:var(--card);color:var(--ink)' });
 
-      app.appendChild(h('span', { class: 'sticker alt', text: 'TAG BOOK' }));
+      app.appendChild(h('span', { class: 'sticker alt', text: t('tagBookBadge') }));
       app.appendChild(h('h1', { class: 'pop-title', style: 'font-size:38px;margin-bottom:4px', text: t('tagsTitle') }));
       app.appendChild(h('p', { class: 'pop-sub', text: t('tagHint') }));
       app.appendChild(h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px' }, [
         tagInput,
-        h('button', {
-          class: 'btn-pop mint', type: 'button', text: t('addTag'),
-          onclick: function () {
-            if (!tagInput.value.trim()) return;
-            pf.api('/tags', { method: 'POST', body: { name: tagInput.value.trim(), type: 'user' } }).then(function () {
-              tagInput.value = '';
-              loadTags();
-            }).catch(function (e) { toast(e.message); });
-          },
-        }),
+        h('button', { class: 'btn-pop mint', type: 'button', text: t('addTag'), onclick: submitTag }),
       ]));
       app.appendChild(chipsHost);
       app.appendChild(gridHost);
+
+      function submitTag() {
+        if (!tagInput.value.trim()) return;
+        pf.api('/tags', { method: 'POST', body: { name: tagInput.value.trim(), type: 'user' } }).then(function () {
+          tagInput.value = '';
+          loadTags();
+        }).catch(function (e) { toast(e.message); });
+      }
+      tagInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); submitTag(); }
+      });
 
       function showImages(params, titleLabel) {
         pf.api('/images', { params: Object.assign({ page: 1, page_size: 60 }, params) }).then(function (d) {
@@ -1026,7 +1048,7 @@
     });
 
     var resHost = h('div', { style: 'margin-top:32px' });
-    app.appendChild(h('span', { class: 'sticker', text: 'UPLOAD PARTY' }));
+    app.appendChild(h('span', { class: 'sticker', text: t('badgeUpload') }));
     app.appendChild(h('h1', { class: 'pop-title', style: 'font-size:38px', text: t('uploadPageTitle') }));
     app.appendChild(h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, [
       albumSelect, permSelect,
