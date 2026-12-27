@@ -26,6 +26,7 @@ docker run -d \
   -v picfast-uploads:/app/data/uploads \
   -v picfast-thumbnails:/app/data/thumbnails \
   -v picfast-backups:/app/data/backups \
+  -v picfast-skins:/app/data/skins \
   xbeta/picfast:latest
 ```
 

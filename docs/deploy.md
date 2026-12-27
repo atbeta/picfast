@@ -245,3 +245,17 @@ Fly.io、Railway、Render、Koyeb、Zeabur 等平台的部署方式（slim 镜�
 
 - 中文：<https://picfast.dev/zh/docs/serverless>
 - English: <https://picfast.dev/docs/serverless>
+
+
+## 版本升级与回滚兼容性注意事项（皮肤体系版及以后）
+
+- **已安装皮肤的持久化目录**：通过后台上传或快速安装的皮肤保存在 `server.skins_dir`（默认 `data/skins`，容器内 `/app/data/skins`）。自本版本起的 Compose 与 Dockerfile 已将其纳入挂载与环境变量；从更早版本 Compose 升级时，请确认 `docker-compose.yml` 已包含 `./data/skins:/app/data/skins` 挂载，否则升级重建容器会丢失通过界面上传安装的皮肤。
+- **升级镜像后官方可选皮肤不会自动覆盖更新**：`default` 默认皮肤随镜像内置，更新镜像后自动生效；通过官方包/zip 安装进 `skins_dir` 的 `pop`、`muse`、`lumen`、`tint` 与第三方皮肤同生命周期，镜像更新后请在后台「外观与皮肤 → 官方皮肤包」点击「更新到 v…」手动更新。本地存储/容器非数据卷路径上的旧配置不受皮肤路由影响。
+- **老 URL 与外链兼容**：`/i/{key}.{ext}` 与 `/t/{md5}.png` 原图/缩略图直链完全不变；旧 `/console/*` 书签由服务端 302 跳转到新路径（保留 query 参数），OAuth 回调地址不变。图片链接无破坏。
+- **回退到 `v0.28.0` 及更早版本的注意事项**：
+  - 数据库迁移 `038`（`strategies.upload_settings`）向后安全：旧版 sqlc 使用显式列清单，会忽略多出的列，**无需执行 down 迁移即可直接运行旧二进制**；如需彻底清理再执行 `038` down（只会丢失策略级命名/缩略图覆盖项，组级配置不受影响）。
+  - `theme_config` 字段白名单差异：`0.28.0` 只接受 `custom_css` 键。若新版本写入过 `skin` / `mode` / `accent_color` / `ambient_color`，回退后旧版**保存**站点主题设置会报 `400 theme_config contains unknown field`（前台读取不受影响）。回退前在 PostgreSQL 执行一次清理即可（保留自定义 CSS）：
+    ```sql
+    UPDATE site_settings SET theme_config = jsonb_build_object('custom_css', COALESCE(theme_config->>'custom_css', '')) WHERE id = 1;
+    ```
+  - 账号会话：新版本的改密/冻结吊销 refresh token 与清除 cookie 逻辑属于安全加固；已签发的 access token 最长存活到 `jwt.access_ttl`（默认 15 分钟）自然过期。

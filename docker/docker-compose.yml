@@ -21,11 +21,12 @@ services:
     image: busybox:latest
     restart: "no"
     user: "0:0"
-    command: sh -c "mkdir -p /data/uploads /data/thumbnails /data/backups && chown -R 10001:10001 /data/uploads /data/thumbnails /data/backups"
+    command: sh -c "mkdir -p /data/uploads /data/thumbnails /data/backups /data/skins && chown -R 10001:10001 /data/uploads /data/thumbnails /data/backups /data/skins"
     volumes:
       - ./data/uploads:/data/uploads
       - ./data/thumbnails:/data/thumbnails
       - ./data/backups:/data/backups
+      - ./data/skins:/data/skins
 
   app:
     image: ${PICFAST_IMAGE:-xbeta/picfast:latest}
@@ -63,6 +64,7 @@ services:
       PICFAST_APP_ANALYTICS_CONFIG: ${PICFAST_APP_ANALYTICS_CONFIG:-}
       PICFAST_STORAGE_LOCAL_ROOT: /app/data/uploads
       PICFAST_STORAGE_THUMBNAIL_DIR: /app/data/thumbnails
+      PICFAST_SERVER_SKINS_DIR: /app/data/skins
       PICFAST_MAIL_HOST: ${PICFAST_MAIL_HOST:-}
       PICFAST_MAIL_PORT: ${PICFAST_MAIL_PORT:-587}
       PICFAST_MAIL_USERNAME: ${PICFAST_MAIL_USERNAME:-}
@@ -74,6 +76,7 @@ services:
       - ./data/uploads:/app/data/uploads
       - ./data/thumbnails:/app/data/thumbnails
       - ./data/backups:/app/data/backups
+      - ./data/skins:/app/data/skins
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
       interval: 10s

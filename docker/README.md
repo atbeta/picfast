@@ -29,6 +29,7 @@ docker compose up -d
 
 数据落盘在当前目录下：
 - Postgres：`./data/postgres`
+- 已安装皮肤目录：`./data/skins`（挂载到容器 `/app/data/skins`，升级重建容器不丢失后台安装的皮肤；官方可选皮肤升级镜像后需在后台点一次更新安装，默认皮肤随镜像自动更新）
 - 上传与缩略图：`./data/uploads`；缩略图随图片存入各存储策略的 `_picfast/thumbnails/`，`./data/thumbnails` 仅作旧版回退（`init-permissions` 自动修正权限）。迁移旧缩略图：`picfast maintenance repair-thumbnails --apply`
 - 维护备份：`./data/backups`（管理后台「维护与迁移」页的默认命令会写入这里）
 

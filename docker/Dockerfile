@@ -70,6 +70,7 @@ WORKDIR /app
 EXPOSE 8080
 
 ENV PICFAST_SERVER_WEB_DIR=/web-dist \
+    PICFAST_SERVER_SKINS_DIR=/app/data/skins \
     MALLOC_ARENA_MAX=2
 
 USER picfast
