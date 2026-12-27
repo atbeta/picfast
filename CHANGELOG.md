@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.29.0](https://github.com/atbeta/picfast/compare/v0.28.0...v0.29.0) (2026-12-27)
+
+
+### Features
+
+* **images:** filter member library by visibility ([7414f8b](https://github.com/atbeta/picfast/commit/7414f8b5583002f2f811ac0aca84ae9b2afa0b1b))
+* **skins:** add platform contracts and AI authoring tooling ([1848825](https://github.com/atbeta/picfast/commit/18488251464f53e284e5befd78b525d0136c16f8))
+* **skins:** distribute optional skins as installable packages ([45756cb](https://github.com/atbeta/picfast/commit/45756cb71d21967474e40b68d12b050ef267066c))
+* **skins:** polish default skin library experience ([1e18767](https://github.com/atbeta/picfast/commit/1e1876730cea2150234fee4e17a3706695e71acd))
+* **skins:** sharpen style identities across official skins ([3de5b3e](https://github.com/atbeta/picfast/commit/3de5b3e1270adef23d5711079f4bd7f9198f402e))
+* **skins:** split UI into four zones with site-wide skin support ([59da191](https://github.com/atbeta/picfast/commit/59da1916f7f0803cf64e3459f9f7f8dc8f276454))
+* **strategies:** let each storage strategy set its own naming and thumbnails ([f84e0b7](https://github.com/atbeta/picfast/commit/f84e0b7bd51343b3a0c1d9660aa53b4f7d9de68c))
+
+
+### Bug Fixes
+
+* **auth:** end browser sessions when the password changes or resets ([e7daf52](https://github.com/atbeta/picfast/commit/e7daf521f4c060b467662c74206ea3863548fcd6))
+* **auth:** end sessions when an account is frozen or reset ([81dad93](https://github.com/atbeta/picfast/commit/81dad93e31df70c14bb09c881097959b9bdda128))
+* **auth:** redirect after login to safe next target once ([c3403e3](https://github.com/atbeta/picfast/commit/c3403e37dcc879739d308db88f6df798c76e5430))
+* **auth:** require the current password to change it ([d90f587](https://github.com/atbeta/picfast/commit/d90f5878f47ce85c21e2d7590d6dca152253b3ab))
+* **backend:** clear govulncheck advisories on Go 1.26.12 ([080d2e3](https://github.com/atbeta/picfast/commit/080d2e3e2428df47cc3892cae92bcbbeb6cac2bb))
+* **images:** let owners remove images from albums ([2d0ffce](https://github.com/atbeta/picfast/commit/2d0ffce9b951a509624dcc6b3f271e5f6a469d43))
+* **images:** sandbox SVG responses to block stored XSS ([802a4b1](https://github.com/atbeta/picfast/commit/802a4b111389133a46568f80e33e7d5dda5eabf0))
+* **maintenance:** keep disabled strategies thumbnail-free in repair ([78f6bed](https://github.com/atbeta/picfast/commit/78f6bedbd49f22dbc4ef0ba29a80e25bc163329d))
+* **skins:** resolve mobile header overflow on narrow screens ([417159c](https://github.com/atbeta/picfast/commit/417159cbc7ec79f3872781154fd9b310810783a4))
+* **skins:** unify user account menus across skins ([f462354](https://github.com/atbeta/picfast/commit/f462354bb55dbbee78b15b06e5df4f787f12a05c))
+* **storage:** pinpoint broken WebDAV configs with a real write probe ([f257fd0](https://github.com/atbeta/picfast/commit/f257fd0fcd919a29188d85563a7f1ff3018056d3))
+* **webhook:** block SSRF via redirects and DNS rebinding ([5c080a2](https://github.com/atbeta/picfast/commit/5c080a2afcf5566136dd97d8099d61bbef7a97d7))
+
 ## [0.28.0](https://github.com/atbeta/picfast/compare/v0.27.0...v0.28.0) (2026-12-05)
 
 
