@@ -130,13 +130,31 @@ export function AdminAppearancePage() {
   }
 
   const routeLabels: Record<string, string> = {
-    home: '首页',
+    home: t('skin.homePage'),
     gallery: t('skin.gallery'),
     upload: t('skin.uploadPage'),
     albums: t('skin.albumsPage'),
     tags: t('skin.tagsPage'),
     image: t('skin.details'),
   }
+
+  const capLabels: Record<string, string> = {
+    'guest-upload': t('skin.capGuestUpload'),
+    'member-upload': t('skin.capMemberUpload'),
+    'library-write': t('skin.capLibraryWrite'),
+  }
+
+  const renderCapabilities = (caps?: string[]) =>
+    caps && caps.length > 0 ? (
+      <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
+        <span>{t('skin.capabilitiesLabel')}:</span>
+        {caps.map((c) => (
+          <span key={c} className="rounded border border-border/70 bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">
+            {capLabels[c] || c}
+          </span>
+        ))}
+      </div>
+    ) : null
 
   return (
     <div className="space-y-6">
@@ -205,6 +223,7 @@ export function AdminAppearancePage() {
                       <span key={r} className="rounded bg-muted px-1.5 py-0.5">{routeLabels[r] || r}</span>
                     ))}
                   </div>
+                  {renderCapabilities(s.capabilities)}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -256,6 +275,7 @@ export function AdminAppearancePage() {
         <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 space-y-3">
           <div className="text-sm font-medium">{t('skin.installTitle')}</div>
           <p className="text-xs text-muted-foreground">{t('skin.installDesc')}</p>
+          <p className="text-xs text-muted-foreground">{t('skin.installAiHint')}</p>
           <p className="flex items-start gap-2 text-xs leading-5 text-amber-600 dark:text-amber-400">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             {t('skin.installWarning')}
@@ -314,6 +334,7 @@ export function AdminAppearancePage() {
                       <span key={r} className="rounded bg-muted px-1.5 py-0.5">{routeLabels[r] || r}</span>
                     ))}
                   </div>
+                  {renderCapabilities(o.capabilities)}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2">

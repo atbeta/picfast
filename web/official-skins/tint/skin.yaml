@@ -7,6 +7,7 @@ homepage: https://github.com/atbeta/picfast
 min_skin_api: 1
 max_skin_api: 1
 entry: index.html
+capabilities: [guest-upload, member-upload, library-write]
 routes:
   - home
   - gallery

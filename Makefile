@@ -40,9 +40,11 @@ run: build
 
 generate: $(SQLC)
 	$(SQLC) generate
+	go run ./scripts/gen-skin-contract
 
 check-generated: generate
 	git diff --exit-code -- internal/sqlc
+	go run ./scripts/gen-skin-contract -check
 
 $(SQLC):
 	go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest

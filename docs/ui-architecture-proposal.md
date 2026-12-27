@@ -96,10 +96,11 @@ preview: preview.jpg     # 可选
 ### 4.4 skin-kit v1（`window.PicFastKit`）
 
 - `pf.boot`：站点配置快照（来自 `window.__PF_BOOT__`）。
-- `pf.session()`：返回当前登录用户或 `null`（自动处理 cookie / localStorage token）。
+- `pf.session(force?)` / `pf.refreshSession()`：返回当前登录用户或 `null`（自动处理 cookie / localStorage token；默认 3 秒缓存，`force=true` 强制刷新）。
 - `pf.api(path, { method, params, body, headers })`：带 Bearer token / cookie 的 `/api/v1` 请求封装，返回响应 `data` 字段；401 时自动刷新 refresh token（含 cookie 刷新路径）并重试一次，并发 401 共享同一个刷新 Promise。
+- `pf.images` / `pf.albums` / `pf.tags` / `pf.strategies`：基于 `pf.api` 的资源级薄封装，统一分页参数与错误格式，减少皮肤重复样板。
 - `pf.upload(files, { strategyId, albumId, permission, expiresIn, concurrency = 3, retries = 1, onProgress, onFileDone, onFileError })`：
-  - 并发队列（默认 3），逐文件进度（XHR `upload.onprogress`），失败可重试，支持 `handle.add(moreFiles)` 上传中途追加；
+  - 并发队列（默认 3），逐文件进度（XHR `upload.onprogress`），失败可重试，支持 `handle.add(moreFiles)` 上传中途追加与 `handle.cancel(id?)` 取消全部或单条（`status: 'cancelled'`、`err.cancelled`）；
   - 登录成员走 `/api/v1/images`（含审核中间件），匿名访客走 `/api/v1/upload`；
   - 返回 thenable 任务句柄（既可 `await`，也可先拿句柄再 `.add()`）。
 - `pf.link(image, format?)`：支持 `url` / `markdown` / `html` / `bbcode`，也接受含 `{url}`、`{name}` 占位符的自定义模板字符串；`format` 缺省读取 `localStorage['pf_copy_format']`（`pf.copy` 会记住上次格式），再缺省为 `'url'`。`pf.copy(image, format?)` 一步写剪贴板，`pf.copyText(text)` 复制任意文本。
@@ -135,7 +136,7 @@ preview: preview.jpg     # 可选
 - 缓解措施：
   - 只从站长显式安装（zip / 服务器目录），不自动更新，更新需人工重装；
   - zip 解压服务端强制校验：拒绝 `../` 路径穿越与绝对路径、拒绝软链接与非普通文件、限制文件数量与解压后总大小（防 zip bomb）、先解压到临时目录校验 `skin.yaml` 合法后再原子替换到目标皮肤目录（禁止覆盖 `default`）；
-  - `default` 皮肤不可删除、不可被 zip 覆盖；`/admin`、`/settings` 永远由官方界面提供，管理员可随时一键恢复默认皮肤；另外支持管理员通过 `/?preview_skin=<id>` 预览未启用皮肤。
+  - `default` 皮肤不可删除、不可被 zip 覆盖；`/admin`、`/settings` 永远由官方界面提供，管理员可随时一键恢复默认皮肤；另外支持管理员通过 `/?preview_skin=<id>` 预览未启用皮肤（预览态通过 30 分钟 HttpOnly cookie `pf_preview_skin` 跨页保持，`?preview_skin=` 清除，非管理员伪造无效）。
 
 ## 7. 外观配置去向
 

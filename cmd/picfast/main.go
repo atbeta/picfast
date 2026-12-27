@@ -41,6 +41,8 @@ func main() {
 			os.Exit(runMigrateCommand(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
 		case "jobs":
 			os.Exit(runJobsCommand(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
+		case "skin":
+			os.Exit(runSkinCommand(os.Args[2:], os.Stdout, os.Stderr))
 		}
 	}
 

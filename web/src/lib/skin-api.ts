@@ -10,6 +10,7 @@ export interface SkinInfo {
   min_skin_api: number
   max_skin_api: number
   routes: string[]
+  capabilities?: string[]
   builtin: boolean
   compatible: boolean
   incompatible_reason?: string
@@ -25,6 +26,7 @@ export interface OfficialSkinPackage {
   version: string
   author?: string
   routes: string[]
+  capabilities?: string[]
   compatible: boolean
   incompatible_reason?: string
   preview_url?: string

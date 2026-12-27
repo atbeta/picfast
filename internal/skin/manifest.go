@@ -2,12 +2,14 @@ package skin
 
 import (
 	"archive/zip"
+	"bytes"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,10 +19,13 @@ import (
 const (
 	CurrentAPIVersion = 1
 	DefaultSkinID     = "default"
+	MaxZipEntries     = 500
+	MaxZipTotalBytes  = 100 << 20
+	MaxZipSingleBytes = 50 << 20
 	maxManifestBytes  = 64 << 10
-	maxZipEntries     = 500
-	maxZipTotalBytes  = 100 << 20
-	maxZipSingleBytes = 50 << 20
+	maxZipEntries     = MaxZipEntries
+	maxZipTotalBytes  = MaxZipTotalBytes
+	maxZipSingleBytes = MaxZipSingleBytes
 )
 
 var IDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -34,20 +39,37 @@ var ValidRoutes = map[string]bool{
 	"image":   true,
 }
 
+var RouteList = []string{"home", "gallery", "upload", "albums", "tags", "image"}
+
+// ValidCapabilities are advisory capability tags declared in skin.yaml so
+// admins can see what backend powers a skin exercises before enabling it.
+var ValidCapabilities = map[string]bool{
+	"guest-upload":  true,
+	"member-upload": true,
+	"library-write": true,
+}
+
+var CapabilityList = []string{"guest-upload", "member-upload", "library-write"}
+
+var ValidPreviewExts = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".svg": true,
+}
+
 type Manifest struct {
-	ID          string   `yaml:"id" json:"id"`
-	Name        string   `yaml:"name" json:"name"`
-	Description string   `yaml:"description" json:"description"`
-	Version     string   `yaml:"version" json:"version"`
-	Author      string   `yaml:"author" json:"author"`
-	Homepage    string   `yaml:"homepage" json:"homepage"`
-	MinSkinAPI  int      `yaml:"min_skin_api" json:"min_skin_api"`
-	MaxSkinAPI  int      `yaml:"max_skin_api" json:"max_skin_api"`
-	Entry       string   `yaml:"entry" json:"entry"`
-	Routes      []string `yaml:"routes" json:"routes"`
-	Preview     string   `yaml:"preview" json:"preview"`
-	Builtin     bool     `yaml:"-" json:"builtin"`
-	Dir         string   `yaml:"-" json:"-"`
+	ID           string   `yaml:"id" json:"id"`
+	Name         string   `yaml:"name" json:"name"`
+	Description  string   `yaml:"description" json:"description"`
+	Version      string   `yaml:"version" json:"version"`
+	Author       string   `yaml:"author" json:"author"`
+	Homepage     string   `yaml:"homepage" json:"homepage"`
+	MinSkinAPI   int      `yaml:"min_skin_api" json:"min_skin_api"`
+	MaxSkinAPI   int      `yaml:"max_skin_api" json:"max_skin_api"`
+	Entry        string   `yaml:"entry" json:"entry"`
+	Routes       []string `yaml:"routes" json:"routes"`
+	Capabilities []string `yaml:"capabilities" json:"capabilities"`
+	Preview      string   `yaml:"preview" json:"preview"`
+	Builtin      bool     `yaml:"-" json:"builtin"`
+	Dir          string   `yaml:"-" json:"-"`
 }
 
 func (m *Manifest) Normalize() {
@@ -67,32 +89,35 @@ func (m *Manifest) Normalize() {
 	if m.Name == "" {
 		m.Name = m.ID
 	}
+	if m.Capabilities == nil {
+		m.Capabilities = []string{}
+	}
 }
 
 func (m *Manifest) Validate() error {
 	m.Normalize()
 	if !IDPattern.MatchString(m.ID) {
-		return fmt.Errorf("invalid skin id %q", m.ID)
+		return fmt.Errorf("invalid id %q: must match ^[a-z0-9][a-z0-9-]{0,63}$ (e.g. \"my-skin\"; \"default\" is reserved for the built-in skin)", m.ID)
 	}
 	if strings.TrimSpace(m.Entry) == "" || filepath.Base(m.Entry) != m.Entry || strings.HasPrefix(m.Entry, ".") || !strings.HasSuffix(m.Entry, ".html") {
-		return fmt.Errorf("invalid skin entry %q", m.Entry)
+		return fmt.Errorf("invalid entry %q: must be a plain .html filename inside the skin root (e.g. \"index.html\")", m.Entry)
 	}
 	if m.Preview != "" {
-		if filepath.Base(m.Preview) != m.Preview || strings.HasPrefix(m.Preview, ".") {
-			return fmt.Errorf("invalid skin preview %q", m.Preview)
+		if filepath.Base(m.Preview) != m.Preview || strings.HasPrefix(m.Preview, ".") || !ValidPreviewExts[strings.ToLower(filepath.Ext(m.Preview))] {
+			return fmt.Errorf("invalid preview %q: must be a plain .jpg/.jpeg/.png/.webp/.svg filename inside the skin root", m.Preview)
 		}
 	}
 	if m.MinSkinAPI < 1 || m.MaxSkinAPI < m.MinSkinAPI {
-		return fmt.Errorf("invalid skin api range %d..%d", m.MinSkinAPI, m.MaxSkinAPI)
+		return fmt.Errorf("invalid skin API range %d..%d: require min_skin_api >= 1 and max_skin_api >= min_skin_api (server skin API is %d)", m.MinSkinAPI, m.MaxSkinAPI, CurrentAPIVersion)
 	}
 	if len(m.Routes) == 0 {
-		return fmt.Errorf("skin must declare at least one route")
+		return fmt.Errorf("routes must declare at least one route from %v", RouteList)
 	}
 	seen := map[string]bool{}
 	clean := make([]string, 0, len(m.Routes))
 	for _, r := range m.Routes {
 		if !ValidRoutes[r] {
-			return fmt.Errorf("unknown skin route %q", r)
+			return fmt.Errorf("unknown route %q: allowed values are %v", r, RouteList)
 		}
 		if !seen[r] {
 			seen[r] = true
@@ -100,7 +125,34 @@ func (m *Manifest) Validate() error {
 		}
 	}
 	m.Routes = clean
+
+	seenCap := map[string]bool{}
+	cleanCap := make([]string, 0, len(m.Capabilities))
+	for _, c := range m.Capabilities {
+		if !ValidCapabilities[c] {
+			return fmt.Errorf("invalid capabilities entry %q: allowed values are %v", c, CapabilityList)
+		}
+		if !seenCap[c] {
+			seenCap[c] = true
+			cleanCap = append(cleanCap, c)
+		}
+	}
+	slices.Sort(cleanCap)
+	m.Capabilities = cleanCap
 	return nil
+}
+
+func parseManifestYAML(raw []byte) (*Manifest, error) {
+	var m Manifest
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&m); err != nil {
+		return nil, fmt.Errorf("invalid skin.yaml: %w (check for misspelled field names; see skin.schema.json)", err)
+	}
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return &m, nil
 }
 
 func (m *Manifest) SupportsRoute(route string) bool {
@@ -132,17 +184,21 @@ func LoadDir(dir string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	var m Manifest
-	if err := yaml.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("invalid skin.yaml: %w", err)
-	}
-	if err := m.Validate(); err != nil {
+	mPtr, err := parseManifestYAML(raw)
+	if err != nil {
 		return nil, err
 	}
+	m := *mPtr
 
 	entryInfo, err := os.Lstat(filepath.Join(dir, m.Entry))
 	if err != nil || !entryInfo.Mode().IsRegular() {
-		return nil, fmt.Errorf("skin entry %q missing or not a regular file", m.Entry)
+		return nil, fmt.Errorf("skin entry %q missing or not a regular file in %s", m.Entry, dir)
+	}
+	if m.Preview != "" {
+		pInfo, err := os.Lstat(filepath.Join(dir, m.Preview))
+		if err != nil || !pInfo.Mode().IsRegular() {
+			return nil, fmt.Errorf("skin preview file %q declared in skin.yaml is missing from %s", m.Preview, dir)
+		}
 	}
 
 	absDir, err := filepath.Abs(dir)
@@ -212,14 +268,7 @@ func InspectZipManifest(zipPath string) (*Manifest, error) {
 	if err != nil || len(raw) > maxManifestBytes {
 		return nil, fmt.Errorf("failed to read skin.yaml")
 	}
-	var m Manifest
-	if err := yaml.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	if err := m.Validate(); err != nil {
-		return nil, err
-	}
-	return &m, nil
+	return parseManifestYAML(raw)
 }
 
 func cleanZipEntryName(name string) (string, error) {

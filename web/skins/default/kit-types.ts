@@ -1,33 +1,6 @@
-export interface KitBoot {
-  app_name?: string
-  site_description?: string
-  favicon_url?: string
-  allow_guest_upload?: boolean
-  guest_capacity_bytes?: number
-  guest_image_ttl?: string
-  default_image_ttl?: string
-  allow_registration?: boolean
-  allow_oauth_registration?: boolean
-  require_email_verification?: boolean
-  oauth_providers?: Array<{ id: string; display_name: string }>
-  footer_text_1?: string
-  footer_link_1?: string
-  footer_text_2?: string
-  footer_link_2?: string
-  show_powered_by?: boolean
-  show_login_link?: boolean
-  guest_upload_notice_title?: string
-  guest_upload_notice_subtitle?: string
-  base_url?: string
-  mode?: 'light' | 'dark' | 'system'
-  accent_color?: string
-  ambient_color?: boolean
-  skin?: string
-  route?: string
-  skin_api?: number
-  locale?: string
-  setup_required?: boolean
-}
+import type { KitBoot } from './kit-boot.generated'
+
+export type { KitBoot } from './kit-boot.generated'
 
 export interface KitUploadItem {
   id: number
@@ -35,15 +8,18 @@ export interface KitUploadItem {
   name: string
   size: number
   progress: number
-  status: 'pending' | 'uploading' | 'done' | 'error'
+  status: 'pending' | 'uploading' | 'done' | 'error' | 'cancelled'
   result: unknown
   error: unknown
 }
+
+export type KitUploadError = Error & { status?: number; cancelled?: boolean; body?: unknown }
 
 export interface KitUploadHandle<T = unknown> extends PromiseLike<T[]> {
   items: KitUploadItem[]
   results: T[]
   add: (more: File[]) => KitUploadHandle<T>
+  cancel: (id?: number) => void
   readonly done: Promise<T[]>
 }
 
@@ -57,7 +33,76 @@ export interface KitUploadOptions<T = unknown> {
   retries?: number
   onProgress?: (item: KitUploadItem, percent: number) => void
   onFileDone?: (result: T, item: KitUploadItem) => void
-  onFileError?: (err: Error, item: KitUploadItem) => void
+  onFileError?: (err: KitUploadError, item: KitUploadItem) => void
+}
+
+export interface KitPaginated<T> {
+  items: T[]
+  total: number
+  page: number
+  size: number
+  total_pages: number
+}
+
+export interface KitImageLinks {
+  url: string
+  html: string
+  bbcode: string
+  markdown: string
+  thumbnail_url: string
+}
+
+export interface KitImageListItem {
+  id: number
+  key: string
+  origin_name: string
+  size_bytes: number
+  mimetype?: string
+  extension: string
+  width: number
+  height: number
+  permission: number
+  album_id: number | null
+  url: string
+  thumbnail_url: string
+  moderation_status?: string
+  links: KitImageLinks
+  created_at: string
+}
+
+export interface KitImageResponse {
+  id: number
+  key: string
+  origin_name: string
+  size_bytes: number
+  mimetype?: string
+  extension: string
+  width: number
+  height: number
+  permission: number
+  album_id: number | null
+  links: KitImageLinks
+  created_at: string
+}
+
+export interface KitAlbum {
+  id: number
+  name: string
+  intro: string
+  image_num: number
+  created_at: string
+}
+
+export interface KitTag {
+  id: number
+  name: string
+  type: string
+}
+
+export interface KitStrategy {
+  id: number
+  name: string
+  strategy_type: string
 }
 
 export interface PicFastKit {
@@ -69,11 +114,45 @@ export interface PicFastKit {
     body?: unknown
     headers?: Record<string, string>
   }) => Promise<T>
-  session: () => Promise<SkinUser | null>
+  session: (force?: boolean) => Promise<SkinUser | null>
+  refreshSession: () => Promise<SkinUser | null>
   upload: <T = unknown>(files: File[] | FileList, opts?: KitUploadOptions<T>) => KitUploadHandle<T>
   link: (image: unknown, format?: string) => string
   copy: (image: unknown, format?: string) => Promise<void>
   copyText: (text: string) => Promise<void>
+  images: {
+    list: (params?: {
+      page?: number
+      page_size?: number
+      album_id?: number
+      keyword?: string
+      extension?: string
+      tag_ids?: number[] | string
+      date_from?: string
+      date_to?: string
+    }) => Promise<KitPaginated<KitImageListItem>>
+    get: (key: string) => Promise<KitImageResponse>
+    publicGet: (key: string) => Promise<KitImageResponse>
+    update: (key: string, patch: { permission?: number; album_id?: number }) => Promise<KitImageResponse>
+    remove: (key: string) => Promise<Record<string, never>>
+    batchRemove: (keys: string[]) => Promise<unknown>
+  }
+  albums: {
+    list: (params?: { page?: number; page_size?: number }) => Promise<KitPaginated<KitAlbum>>
+    create: (data: { name: string; intro?: string }) => Promise<KitAlbum>
+    update: (id: number, data: { name?: string; intro?: string }) => Promise<KitAlbum>
+    remove: (id: number) => Promise<unknown>
+  }
+  tags: {
+    list: () => Promise<KitTag[]>
+    create: (data: { name: string; type?: string }) => Promise<KitTag>
+    forImage: (imageId: number) => Promise<KitTag[]>
+    addToImage: (imageId: number, tagId: number) => Promise<unknown>
+    removeFromImage: (imageId: number, tagId: number) => Promise<unknown>
+  }
+  strategies: {
+    list: () => Promise<KitStrategy[]>
+  }
   theme: () => 'light' | 'dark'
   themePreference: () => 'light' | 'dark' | 'system'
   setTheme: (mode: 'light' | 'dark' | 'system') => void

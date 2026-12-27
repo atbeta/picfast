@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/atbeta/picfast/internal/config"
@@ -20,12 +22,15 @@ import (
 	"github.com/atbeta/picfast/internal/sqlc"
 )
 
+const previewCookieName = "pf_preview_skin"
+
 type SkinRuntime struct {
 	cfg      *config.Config
 	db       *sqlc.Queries
 	webDir   string
 	skinsDir string
 	fallback http.Handler
+	hasUsers atomic.Bool
 }
 
 func NewSkinRuntime(cfg *config.Config, db *sqlc.Queries, webDir string, fallback http.Handler) *SkinRuntime {
@@ -120,6 +125,7 @@ func (s *SkinRuntime) OfficialPackages() []map[string]any {
 			"version":             m.Version,
 			"author":              m.Author,
 			"routes":              m.Routes,
+			"capabilities":        m.Capabilities,
 			"compatible":          compatible,
 			"incompatible_reason": reason,
 			"download_url":        "/official-skins/" + m.ID + ".zip",
@@ -146,6 +152,53 @@ func (s *SkinRuntime) OfficialPackages() []map[string]any {
 	return out
 }
 
+func isAdminRequest(r *http.Request) bool {
+	role, ok := r.Context().Value(domain.ContextKeyRole).(domain.UserRole)
+	return ok && role == domain.RoleAdmin
+}
+
+// resolvePreviewSkin resolves ?preview_skin=<id> (persisting it in a short-lived
+// HttpOnly cookie so admin preview survives navigation between skin pages) and
+// ?preview_skin= (clearing preview). Only admins can preview skins.
+func (s *SkinRuntime) resolvePreviewSkin(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if !isAdminRequest(r) {
+		return "", false
+	}
+	if qv, ok := r.URL.Query()["preview_skin"]; ok {
+		preview := ""
+		if len(qv) > 0 {
+			preview = qv[0]
+		}
+		secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+		if preview != "" && skin.IDPattern.MatchString(preview) {
+			http.SetCookie(w, &http.Cookie{
+				Name:     previewCookieName,
+				Value:    preview,
+				Path:     "/",
+				MaxAge:   1800,
+				HttpOnly: true,
+				Secure:   secure,
+				SameSite: http.SameSiteLaxMode,
+			})
+			return preview, true
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     previewCookieName,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   secure,
+			SameSite: http.SameSiteLaxMode,
+		})
+		return "", false
+	}
+	if c, err := r.Cookie(previewCookieName); err == nil && skin.IDPattern.MatchString(c.Value) {
+		return c.Value, true
+	}
+	return "", false
+}
+
 func (s *SkinRuntime) activeSkinID(r *http.Request) string {
 	_, app := s.cfg.RuntimeSnapshot()
 	theme := parseThemeConfigMap(app.ThemeConfig)
@@ -153,14 +206,13 @@ func (s *SkinRuntime) activeSkinID(r *http.Request) string {
 	if id == "" {
 		id = skin.DefaultSkinID
 	}
-
-	if preview := r.URL.Query().Get("preview_skin"); preview != "" && skin.IDPattern.MatchString(preview) {
-		if role, ok := r.Context().Value(domain.ContextKeyRole).(domain.UserRole); ok && role == domain.RoleAdmin {
-			return preview
-		}
+	if preview, ok := r.Context().Value(previewSkinContextKey{}).(string); ok && preview != "" {
+		return preview
 	}
 	return id
 }
+
+type previewSkinContextKey struct{}
 
 func RouteTypeFromPath(path string) string {
 	switch path {
@@ -221,6 +273,7 @@ func (s *SkinRuntime) ListSkins() []map[string]any {
 			"min_skin_api":        m.MinSkinAPI,
 			"max_skin_api":        m.MaxSkinAPI,
 			"routes":              m.Routes,
+			"capabilities":        m.Capabilities,
 			"builtin":             m.Builtin,
 			"compatible":          compatible,
 			"incompatible_reason": reason,
@@ -257,7 +310,7 @@ func (s *SkinRuntime) ListSkins() []map[string]any {
 	return out
 }
 
-func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string) map[string]any {
+func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string, preview bool) skin.Boot {
 	server, app := s.cfg.RuntimeSnapshot()
 	theme := parseThemeConfigMap(app.ThemeConfig)
 	ambient, exists := theme["ambient_color"].(bool)
@@ -275,50 +328,89 @@ func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string
 		lang = "zh-CN"
 	}
 
-	return map[string]any{
-		"app_name":                     app.Name,
-		"site_description":             app.SiteDescription,
-		"favicon_url":                  app.FaviconURL,
-		"allow_guest_upload":           app.AllowGuestUpload,
-		"guest_capacity_bytes":         app.GuestCapacityBytes,
-		"guest_image_ttl":              app.GuestImageTTL.String(),
-		"default_image_ttl":            app.DefaultImageTTL.String(),
-		"allow_registration":           app.AllowRegistration,
-		"allow_oauth_registration":     app.AllowOauthRegistration,
-		"require_email_verification":   app.RequireEmailVerification,
-		"oauth_providers":              s.cfg.OAuthProviderList(),
-		"footer_text_1":                app.FooterText1,
-		"footer_link_1":                app.FooterLink1,
-		"footer_text_2":                app.FooterText2,
-		"footer_link_2":                app.FooterLink2,
-		"show_powered_by":              app.ShowPoweredBy,
-		"show_login_link":              app.ShowLoginLink,
-		"guest_upload_notice_title":    app.GuestUploadNoticeTitle,
-		"guest_upload_notice_subtitle": app.GuestUploadNoticeSubtitle,
-		"base_url":                     server.BaseURL,
-		"mode":                         mode,
-		"accent_color":                 accent,
-		"ambient_color":                ambient,
-		"skin":                         skinID,
-		"route":                        routeType,
-		"skin_api":                     skin.CurrentAPIVersion,
-		"locale":                       lang,
-		"setup_required":               s.setupRequired(r),
+	rawProviders := s.cfg.OAuthProviderList()
+	providers := make([]skin.OAuthProvider, 0, len(rawProviders))
+	for _, p := range rawProviders {
+		providers = append(providers, skin.OAuthProvider{ID: p["id"], DisplayName: p["display_name"]})
+	}
+
+	return skin.Boot{
+		AppName:                   app.Name,
+		SiteDescription:           app.SiteDescription,
+		FaviconURL:                app.FaviconURL,
+		AllowGuestUpload:          app.AllowGuestUpload,
+		GuestCapacityBytes:        app.GuestCapacityBytes,
+		GuestImageTTL:             app.GuestImageTTL.String(),
+		DefaultImageTTL:           app.DefaultImageTTL.String(),
+		AllowRegistration:         app.AllowRegistration,
+		AllowOauthRegistration:    app.AllowOauthRegistration,
+		RequireEmailVerification:  app.RequireEmailVerification,
+		OAuthProviders:            providers,
+		FooterText1:               app.FooterText1,
+		FooterLink1:               app.FooterLink1,
+		FooterText2:               app.FooterText2,
+		FooterLink2:               app.FooterLink2,
+		ShowPoweredBy:             app.ShowPoweredBy,
+		ShowLoginLink:             app.ShowLoginLink,
+		GuestUploadNoticeTitle:    app.GuestUploadNoticeTitle,
+		GuestUploadNoticeSubtitle: app.GuestUploadNoticeSubtitle,
+		BaseURL:                   server.BaseURL,
+		Mode:                      mode,
+		AccentColor:               accent,
+		AmbientColor:              ambient,
+		Skin:                      skinID,
+		Route:                     routeType,
+		SkinAPI:                   skin.CurrentAPIVersion,
+		Locale:                    lang,
+		SetupRequired:             s.setupRequired(r),
+		Preview:                   preview,
 	}
 }
 
 func (s *SkinRuntime) setupRequired(r *http.Request) bool {
-	if s.db == nil {
+	if s.db == nil || s.hasUsers.Load() {
 		return false
 	}
 	count, err := s.db.CountUsers(r.Context())
-	return err == nil && count == 0
+	if err != nil {
+		return false
+	}
+	if count > 0 {
+		s.hasUsers.Store(true)
+		return false
+	}
+	return true
 }
 
 func (s *SkinRuntime) ServeKit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, "v1.js", time.Time{}, bytes.NewReader(skin.KitV1JS))
+}
+
+func (s *SkinRuntime) ServeContractFile(name string) http.HandlerFunc {
+	var body []byte
+	var contentType string
+	switch name {
+	case "schema":
+		body = skin.ManifestSchemaJSON
+		contentType = "application/schema+json; charset=utf-8"
+	case "contract":
+		body = skin.ContractV1JSON
+		contentType = "application/json; charset=utf-8"
+	case "skill":
+		body = skin.SkillMD
+		contentType = "text/markdown; charset=utf-8"
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if body == nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", "public, max-age=60")
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
+	}
 }
 
 var officialFilePattern = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,63})\.(zip|jpg|jpeg|png|webp|svg)$`)
@@ -407,10 +499,21 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if routeType == "home" && s.db != nil {
-		if count, err := s.db.CountUsers(r.Context()); err == nil && count == 0 {
-			http.Redirect(w, r, "/setup", http.StatusFound)
-			return
+		if !s.hasUsers.Load() {
+			if count, err := s.db.CountUsers(r.Context()); err == nil && count == 0 {
+				http.Redirect(w, r, "/setup", http.StatusFound)
+				return
+			} else if err == nil {
+				s.hasUsers.Store(true)
+			}
 		}
+	}
+
+	previewID, previewOK := s.resolvePreviewSkin(w, r)
+	ctx := r.Context()
+	if previewOK {
+		ctx = context.WithValue(ctx, previewSkinContextKey{}, previewID)
+		r = r.WithContext(ctx)
 	}
 
 	m, requestedID := s.resolveSkin(r, routeType)
@@ -440,7 +543,7 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := string(raw)
-	bootJSON, _ := json.Marshal(s.buildBoot(r, m.ID, routeType))
+	bootJSON, _ := json.Marshal(s.buildBoot(r, m.ID, routeType, previewOK))
 
 	var head strings.Builder
 	fmt.Fprintf(&head, `<base href="/skins/%s/">`, html.EscapeString(m.ID))
@@ -474,12 +577,28 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 			body = strings.Replace(body, "</head>", titleTag+"</head>", 1)
 		}
 	}
+	if previewOK {
+		body = injectPreviewBanner(body, previewID, m.ID, r.URL.Path)
+	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = io.Copy(w, strings.NewReader(body))
 	}
+}
+
+func injectPreviewBanner(body, previewID, resolvedID, currentPath string) string {
+	exitHref := html.EscapeString(currentPath) + "?preview_skin="
+	label := "Previewing skin: " + html.EscapeString(previewID)
+	if resolvedID != previewID {
+		label += " (route fallback: " + html.EscapeString(resolvedID) + ")"
+	}
+	bar := `<div id="pf-preview-bar" style="position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:12px;padding:8px 14px;border-radius:999px;background:#1c1917;color:#fafaf9;font:12px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25)"><span>` + label + `</span><a href="` + exitHref + `" style="color:#fde68a;text-decoration:underline;white-space:nowrap">Exit preview</a></div>`
+	if idx := strings.LastIndex(strings.ToLower(body), "</body>"); idx >= 0 {
+		return body[:idx] + bar + body[idx:]
+	}
+	return body + bar
 }
 
 func (s *SkinRuntime) injectImageOG(w http.ResponseWriter, head *strings.Builder, r *http.Request, key string) string {
@@ -518,6 +637,10 @@ func (s *SkinRuntime) injectImageOG(w http.ResponseWriter, head *strings.Builder
 	}
 
 	imgURL := baseURL + "/i/" + key + "." + img.Extension
+	extLower := strings.ToLower(img.Extension)
+	if img.Md5 != "" && extLower != "svg" && extLower != "ico" {
+		imgURL = baseURL + "/t/" + img.Md5 + ".png"
+	}
 	title := img.OriginName
 	if title == "" {
 		title = key

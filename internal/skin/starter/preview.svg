@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <rect width="800" height="500" fill="#faf8f4"/>
+  <rect x="80" y="60" width="640" height="380" rx="16" fill="#ffffff" stroke="#e7e5e4"/>
+  <rect x="120" y="110" width="160" height="120" rx="8" fill="#e7e5e4"/>
+  <rect x="300" y="110" width="160" height="120" rx="8" fill="#e7e5e4"/>
+  <rect x="480" y="110" width="160" height="120" rx="8" fill="#e7e5e4"/>
+  <rect x="120" y="260" width="160" height="120" rx="8" fill="#e7e5e4"/>
+  <rect x="300" y="260" width="160" height="120" rx="8" fill="#e7e5e4"/>
+  <rect x="480" y="260" width="160" height="120" rx="8" fill="#e7e5e4"/>
+  <text x="400" y="70" text-anchor="middle" fill="#1c1917" font-family="sans-serif" font-size="20">PicFast Starter Skin</text>
+</svg>

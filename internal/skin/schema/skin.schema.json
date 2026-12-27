@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://picfast.app/schemas/skin/v1/skin.schema.json",
+  "title": "PicFast Skin Manifest (skin.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "routes"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "Unique skin directory ID. Must also match the directory name under skins_dir when installed. 'default' is reserved."
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable display name. Defaults to id."
+    },
+    "description": {
+      "type": "string",
+      "description": "Short description shown in the admin appearance page."
+    },
+    "version": {
+      "type": "string",
+      "description": "Semantic version string, e.g. 1.0.0. Used to detect official package updates."
+    },
+    "author": {
+      "type": "string"
+    },
+    "homepage": {
+      "type": "string",
+      "format": "uri"
+    },
+    "min_skin_api": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Minimum skin API version supported by this skin. Server currently provides 1."
+    },
+    "max_skin_api": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Maximum skin API version supported. Defaults to server CurrentAPIVersion (or min_skin_api if min > server version)."
+    },
+    "entry": {
+      "type": "string",
+      "default": "index.html",
+      "pattern": "^[^./][^/]*\\.html$",
+      "description": "Single .html filename at skin root. Served for every route declared in routes."
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["home", "gallery", "upload", "albums", "tags", "image"]
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["guest-upload", "member-upload", "library-write"]
+      },
+      "description": "Advisory tags shown to the admin so they know what write features the skin's scripts exercise."
+    },
+    "preview": {
+      "type": "string",
+      "pattern": "^[^./][^/]*\\.(jpg|jpeg|png|webp|svg)$",
+      "description": "Preview image filename at skin root (aspect ratio ~8:5 recommended). The file must exist."
+    }
+  }
+}

@@ -1,0 +1,17 @@
+id: my-skin
+name: Starter Skin
+description: PicFast skin starter template (all 6 routes via skin-kit).
+version: 0.1.0
+author: You
+min_skin_api: 1
+max_skin_api: 1
+entry: index.html
+capabilities: [guest-upload, member-upload, library-write]
+preview: preview.svg
+routes:
+  - home
+  - gallery
+  - upload
+  - albums
+  - tags
+  - image

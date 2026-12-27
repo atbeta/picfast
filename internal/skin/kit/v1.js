@@ -36,6 +36,8 @@
       return res.json().catch(function () { return {}; }).then(function (body) {
         if (!res.ok || body.status === false || !body.data || !body.data.access_token) {
           lsSet(ACCESS_KEY, null);
+          sessionCache = null;
+          sessionCacheAt = 0;
           throw new Error((body && body.message) || 'session refresh failed');
         }
         lsSet(ACCESS_KEY, body.data.access_token);
@@ -128,8 +130,8 @@
   var sessionCache = null;
   var sessionCacheAt = 0;
 
-  function session() {
-    if (sessionCache && Date.now() - sessionCacheAt < 3000) return Promise.resolve(sessionCache);
+  function session(force) {
+    if (!force && sessionCache && Date.now() - sessionCacheAt < 3000) return Promise.resolve(sessionCache);
     return api('/users/me').then(function (u) {
       sessionCache = u || null;
       sessionCacheAt = Date.now();
@@ -141,13 +143,30 @@
     });
   }
 
+  function refreshSession() {
+    return session(true);
+  }
+
+  function cancelledError() {
+    var err = apiError('upload cancelled', 0, null);
+    err.cancelled = true;
+    return err;
+  }
+
   function uploadSingle(item, opts, attempt, retriedAuth) {
+    if (item._cancelled) {
+      item.status = 'cancelled';
+      return Promise.reject(cancelledError());
+    }
     item.status = 'uploading';
     return session().then(function (u) {
+      if (item._cancelled) throw cancelledError();
       var endpoint = opts.endpoint || (u ? '/images' : '/upload');
       var url = buildURL(endpoint);
       return new Promise(function (resolve, reject) {
+        if (item._cancelled) { reject(cancelledError()); return; }
         var xhr = new XMLHttpRequest();
+        item._xhr = xhr;
         xhr.open('POST', url, true);
         xhr.withCredentials = true;
         xhr.timeout = 5 * 60 * 1000;
@@ -160,6 +179,7 @@
           }
         };
         xhr.onload = function () {
+          item._xhr = null;
           var body = {};
           try { body = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
           if (xhr.status >= 200 && xhr.status < 300 && body.status !== false) {
@@ -168,8 +188,9 @@
             reject(apiError(body.message || ('HTTP ' + xhr.status), xhr.status, body));
           }
         };
-        xhr.onerror = function () { reject(apiError('network error', 0)); };
-        xhr.ontimeout = function () { reject(apiError('upload timed out', 0)); };
+        xhr.onerror = function () { item._xhr = null; reject(apiError('network error', 0)); };
+        xhr.ontimeout = function () { item._xhr = null; reject(apiError('upload timed out', 0)); };
+        xhr.onabort = function () { item._xhr = null; reject(cancelledError()); };
 
         var fd = new FormData();
         fd.append('file', item.file);
@@ -180,19 +201,32 @@
         xhr.send(fd);
       });
     }).then(function (result) {
+      if (item._cancelled) throw cancelledError();
       item.status = 'done';
       item.progress = 100;
       item.result = result;
       if (opts.onFileDone) opts.onFileDone(result, item);
       return result;
     }).catch(function (err) {
+      if (item._cancelled || (err && err.cancelled)) {
+        var cerr = cancelledError();
+        item.status = 'cancelled';
+        item.error = cerr;
+        if (opts.onFileError) opts.onFileError(cerr, item);
+        throw cerr;
+      }
       var maxAttempts = (opts.retries == null ? 1 : opts.retries) + 1;
       var nextAttempt = attempt + 1;
       if (err.status === 401 && !retriedAuth) {
         return refreshTokens().then(function () {
           return uploadSingle(item, opts, attempt, true);
-        }).catch(function () {
-          throw err;
+        }).catch(function (retryErr) {
+          if (!item._cancelled) {
+            item.status = 'error';
+            item.error = err;
+            if (opts.onFileError) opts.onFileError(err, item);
+          }
+          throw retryErr && retryErr.cancelled ? retryErr : err;
         });
       }
       var canRetry = nextAttempt < maxAttempts && (err.status === 0 || err.status === 429 || err.status >= 500);
@@ -230,14 +264,40 @@
         pumpAdd(normalizeFiles(more));
         return handle;
       },
+      cancel: function (id) {
+        items.forEach(function (it) {
+          if (id != null && it.id !== id) return;
+          if (it.status !== 'pending' && it.status !== 'uploading') return;
+          it._cancelled = true;
+          if (it.status === 'pending') it.status = 'cancelled';
+          if (it._xhr) {
+            try { it._xhr.abort(); } catch (e) { /* ignore */ }
+          }
+        });
+        flushIfIdle();
+      },
       get done() {
-        if (active === 0 && cursor >= items.length) return Promise.resolve(results.slice());
+        if (isIdle()) return Promise.resolve(results.slice());
         return new Promise(function (resolve) { waiters.push(resolve); });
       },
       then: function (onFulfilled, onRejected) {
         return handle.done.then(onFulfilled, onRejected);
       },
     };
+
+    function isIdle() {
+      if (active !== 0) return false;
+      for (var i = cursor; i < items.length; i++) {
+        if (!items[i]._cancelled && items[i].status === 'pending') return false;
+      }
+      return true;
+    }
+
+    function flushIfIdle() {
+      if (!isIdle()) return;
+      var ws = waiters.splice(0);
+      ws.forEach(function (w) { w(results.slice()); });
+    }
 
     function pumpAdd(list) {
       list.forEach(function (f) {
@@ -258,22 +318,17 @@
     function pump() {
       while (active < concurrency && cursor < items.length) {
         var item = items[cursor++];
+        if (item._cancelled || item.status !== 'pending') continue;
         active++;
         uploadSingle(item, opts, 0).then(function (res) {
           results.push(res);
         }).catch(function () { /* recorded on item and via onFileError */ }).finally(function () {
           active--;
           pump();
-          if (active === 0 && cursor >= items.length) {
-            var ws = waiters.splice(0);
-            ws.forEach(function (w) { w(results.slice()); });
-          }
+          flushIfIdle();
         });
       }
-      if (active === 0 && cursor >= items.length) {
-        var ws = waiters.splice(0);
-        ws.forEach(function (w) { w(results.slice()); });
-      }
+      flushIfIdle();
     }
 
     pumpAdd(normalizeFiles(files));
@@ -355,7 +410,7 @@
   var localeListeners = [];
 
   function locale() {
-    return lsGet(LANG_KEY) || navigator.language || 'en-US';
+    return lsGet(LANG_KEY) || BOOT.locale || navigator.language || 'en-US';
   }
 
   function lookupMessage(dict, key, lng) {
@@ -386,15 +441,82 @@
     };
   }
 
+  var images = {
+    list: function (params) {
+      var p = Object.assign({}, params || {});
+      if (Array.isArray(p.tag_ids)) p.tag_ids = p.tag_ids.join(',');
+      return api('/images', { params: p });
+    },
+    get: function (key) {
+      return api('/images/' + encodeURIComponent(key));
+    },
+    publicGet: function (key) {
+      return api('/public/images/' + encodeURIComponent(key));
+    },
+    update: function (key, patch) {
+      return api('/images/' + encodeURIComponent(key), { method: 'PATCH', body: patch || {} });
+    },
+    remove: function (key) {
+      return api('/images/' + encodeURIComponent(key), { method: 'DELETE' });
+    },
+    batchRemove: function (keys) {
+      return api('/images/batch-delete', { method: 'POST', body: { keys: keys } });
+    },
+  };
+
+  var albums = {
+    list: function (params) {
+      return api('/albums', { params: params || {} });
+    },
+    create: function (data) {
+      return api('/albums', { method: 'POST', body: data || {} });
+    },
+    update: function (id, data) {
+      return api('/albums/' + encodeURIComponent(id), { method: 'PUT', body: data || {} });
+    },
+    remove: function (id) {
+      return api('/albums/' + encodeURIComponent(id), { method: 'DELETE' });
+    },
+  };
+
+  var tags = {
+    list: function () {
+      return api('/tags');
+    },
+    create: function (data) {
+      return api('/tags', { method: 'POST', body: data || {} });
+    },
+    forImage: function (imageId) {
+      return api('/images/' + encodeURIComponent(imageId) + '/tags');
+    },
+    addToImage: function (imageId, tagId) {
+      return api('/images/' + encodeURIComponent(imageId) + '/tags', { method: 'POST', body: { tag_id: tagId } });
+    },
+    removeFromImage: function (imageId, tagId) {
+      return api('/images/' + encodeURIComponent(imageId) + '/tags/' + encodeURIComponent(tagId), { method: 'DELETE' });
+    },
+  };
+
+  var strategies = {
+    list: function () {
+      return api('/strategies');
+    },
+  };
+
   var kit = {
     version: 1,
     boot: BOOT,
     api: api,
     session: session,
+    refreshSession: refreshSession,
     upload: upload,
     link: link,
     copy: copy,
     copyText: copyToClipboard,
+    images: images,
+    albums: albums,
+    tags: tags,
+    strategies: strategies,
     theme: function () { return resolvedTheme(); },
     themePreference: preferredTheme,
     setTheme: function (mode) {
@@ -420,6 +542,8 @@
     },
     messages: messages,
     logout: function () {
+      sessionCache = null;
+      sessionCacheAt = 0;
       return api('/auth/logout', { method: 'POST' }).catch(function () { /* best effort */ }).finally(function () {
         lsSet(ACCESS_KEY, null);
         lsSet(REFRESH_KEY, null);

@@ -41,6 +41,7 @@
 - 修改 sqlc 输入后，必须运行 `make generate`，并确认 `internal/sqlc/*.go` 的 diff 仅来自 sqlc。
 - 若生成文件出现在提交中，提交说明必须写明它们是由 `make generate` 产生的。
 - 如果只是为了修复编译错误而想改 `internal/sqlc/*.go`，应停止并回到查询、迁移或调用方代码修正。
+- 同理，`web/skins/default/kit-boot.generated.ts` 也是生成文件：单一来源为 `internal/skin/boot.go`（说明文案在 `internal/skin/contract/v1.json`），只能通过 `make generate`（或 `go run ./scripts/gen-skin-contract`）更新，禁止手改。
 
 ## 4) 提交信息规范（Commit Composer，Changelog-first 的精简版）
 

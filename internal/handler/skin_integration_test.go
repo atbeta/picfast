@@ -442,10 +442,10 @@ func TestSkinOGInjectionRespectsPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Public image gets OG meta for anonymous crawlers.
+	// Public image gets OG meta for anonymous crawlers, using lightweight thumbnail rather than original.
 	pubPage := doReq(env.Router, newJSONReq(t, http.MethodGet, "/images/"+pubBody.Data.Key, nil))
-	if !strings.Contains(pubPage.Body.String(), `<meta property="og:image" content="`) || !strings.Contains(pubPage.Body.String(), pubBody.Data.Key+".png") {
-		t.Fatalf("public image page missing og:image: %s", pubPage.Body.String())
+	if !strings.Contains(pubPage.Body.String(), `<meta property="og:image" content="`) || !strings.Contains(pubPage.Body.String(), "/t/") || strings.Contains(pubPage.Body.String(), `content="`+strings.TrimRight(env.Config.Server.BaseURL, "/")+"/i/"+pubBody.Data.Key+".png\"") {
+		t.Fatalf("public image page missing thumbnail og:image: %s", pubPage.Body.String())
 	}
 
 	// Private image does not leak og:image or origin name to anonymous.

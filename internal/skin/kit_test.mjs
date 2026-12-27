@@ -1,0 +1,255 @@
+// Behavioral unit tests for skin-kit v1 (run by internal/skin/contract_test.go via Node).
+import fs from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const kitSrc = fs.readFileSync(path.join(__dirname, 'kit/v1.js'), 'utf8')
+const contract = JSON.parse(fs.readFileSync(path.join(__dirname, 'contract/v1.json'), 'utf8'))
+
+function createEnv(bootOverrides = {}) {
+  const store = new Map()
+  const listeners = []
+  const requests = []
+  let fetchHandler = null
+  const activeIntervals = []
+
+  class MockFormData {
+    constructor() { this.fields = {} }
+    append(k, v) { this.fields[k] = v }
+  }
+
+  class MockXHR {
+    static instances = []
+    constructor() {
+      MockXHR.instances.push(this)
+      this.headers = {}
+      this.upload = {}
+      this.status = 0
+      this.responseText = ''
+      this.aborted = false
+    }
+    open(method, url) { this.method = method; this.url = url }
+    setRequestHeader(k, v) { this.headers[k] = v }
+    send(fd) { this.fd = fd }
+    abort() { this.aborted = true; if (this.onabort) this.onabort() }
+    complete(status, body) {
+      this.status = status
+      this.responseText = JSON.stringify(body)
+      if (this.onload) this.onload()
+    }
+  }
+
+  const winListeners = {}
+  const windowObj = {
+    __PF_BOOT__: Object.assign({ app_name: 'Test Site', mode: 'light', locale: 'zh-CN', route: 'gallery' }, bootOverrides),
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    addEventListener: (ev, cb) => {
+      winListeners[ev] = winListeners[ev] || []
+      winListeners[ev].push(cb)
+    },
+    location: {
+      href: 'https://site.test/',
+      assign: (u) => { windowObj.location.href = u },
+    },
+  }
+
+  const sandbox = {
+    window: windowObj,
+    document: {
+      documentElement: {
+        classList: {
+          _s: new Set(),
+          toggle(c, on) { if (on) this._s.add(c); else this._s.delete(c) },
+          add(c) { this._s.add(c) },
+          contains(c) { return this._s.has(c) },
+        },
+      },
+      createElement: () => ({ style: {}, select: () => {}, setAttribute: () => {} }),
+      body: { appendChild: () => {}, removeChild: () => {} },
+      querySelector: () => null,
+      head: { appendChild: () => {} },
+      addEventListener: () => {},
+      execCommand: () => true,
+    },
+    navigator: { language: 'en-US', clipboard: { writeText: () => Promise.resolve() } },
+    FormData: MockFormData,
+    XMLHttpRequest: MockXHR,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    console,
+    fetch: async (url, init = {}) => {
+      requests.push({ url, method: init.method || 'GET', body: init.body, headers: init.headers || {} })
+      if (typeof fetchHandler !== 'function') throw new Error('unexpected fetch: ' + url)
+      const r = await fetchHandler(url, init)
+      const status = r.status || 200
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => r.body,
+        text: async () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? {})),
+      }
+    },
+  }
+  windowObj.window = windowObj
+  vm.runInNewContext(kitSrc, vm.createContext(sandbox), { filename: 'v1.js' })
+  return {
+    kit: windowObj.PicFastKit,
+    win: windowObj,
+    store,
+    MockXHR,
+    requests,
+    setFetchHandler(fn) { fetchHandler = fn },
+    emitStorage(key) { (winListeners.storage || []).forEach((cb) => cb({ key })) },
+  }
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 5))
+
+async function run() {
+  // 1. Contract surface & locale fallback
+  {
+    const env = createEnv()
+    const pf = env.kit
+    assert.ok(pf, 'PicFastKit defined')
+    assert.equal(pf.version, 1)
+    for (const m of contract.kit_methods) {
+      let cur = pf
+      for (const part of m.name.split('.')) cur = cur && cur[part]
+      assert.equal(typeof cur, 'function', `contract kit method ${m.name} must be a function`)
+    }
+    assert.equal(pf.locale(), 'zh-CN', 'locale falls back to boot.locale before navigator.language')
+    env.store.set('language', 'en-US')
+    assert.equal(pf.locale(), 'en-US')
+    let seen = null
+    const unsub = pf.onLocaleChange((lng) => { seen = lng })
+    pf.setLocale('zh-CN')
+    assert.equal(seen, 'zh-CN')
+    unsub()
+  }
+
+  // 2. api() envelope unwrapping, params filtering, shared 401 refresh
+  {
+    const env = createEnv()
+    env.win.localStorage.setItem('token', 'expired-token')
+    let refreshCalls = 0
+    env.setFetchHandler(async (url, init) => {
+      if (url === '/api/v1/auth/refresh') {
+        refreshCalls++
+        await tick()
+        return { status: 200, body: { status: true, data: { access_token: 'fresh-token' } } }
+      }
+      const auth = init.headers.Authorization
+      if (auth !== 'Bearer fresh-token') {
+        return { status: 401, body: { status: false, message: 'expired' } }
+      }
+      if (url.startsWith('/api/v1/images?')) {
+        return { status: 200, body: { status: true, message: 'success', data: { items: [{ id: 7 }], total: 1, page: 2, size: 10, total_pages: 1 } } }
+      }
+      throw new Error('unexpected url ' + url)
+    })
+    const results = await Promise.all([
+      env.kit.images.list({ page: 2, page_size: 10, keyword: '', album_id: null, tag_ids: [3, 9] }),
+      env.kit.images.list({ page: 2, page_size: 10 }),
+    ])
+    assert.equal(refreshCalls, 1, 'concurrent 401s share a single refresh request')
+    assert.equal(results[0].items[0].id, 7)
+    assert.ok(env.requests.some((r) => r.url === '/api/v1/images?page=2&page_size=10&tag_ids=3%2C9'), 'tag_ids array joined and params skipped')
+
+    // Batch delete & tags & strategies endpoints
+    env.setFetchHandler(async (url, init) => {
+      if (url === '/api/v1/images/batch-delete') return { status: 200, body: { status: true, data: { deleted: 2 } } }
+      if (url === '/api/v1/tags') return { status: 200, body: { status: true, data: [{ id: 1, name: 'sky' }] } }
+      if (url === '/api/v1/strategies') return { status: 200, body: { status: true, data: [{ id: 4, name: 'local', strategy_type: 'local' }] } }
+      throw new Error('unexpected url ' + url + ' ' + init.method)
+    })
+    await env.kit.images.batchRemove(['k1', 'k2'])
+    const tagList = await env.kit.tags.list()
+    assert.ok(Array.isArray(tagList) && tagList[0].name === 'sky', 'tags.list returns array from data')
+    const strats = await env.kit.strategies.list()
+    assert.equal(strats[0].id, 4)
+    const batchReq = env.requests.find((r) => r.url === '/api/v1/images/batch-delete')
+    assert.deepEqual(JSON.parse(batchReq.body), { keys: ['k1', 'k2'] })
+  }
+
+  // 3. Upload queue: single & full cancellation, no retries on cancel, done settles
+  {
+    const env = createEnv()
+    env.win.localStorage.setItem('token', 'tok')
+    env.setFetchHandler(async (url) => {
+      if (url === '/api/v1/users/me') return { status: 200, body: { status: true, data: { id: 1, name: 'Beta' } } }
+      throw new Error('unexpected fetch in upload test: ' + url)
+    })
+    const cancelledErrs = []
+    const f1 = { name: 'a.png', size: 10 }
+    const f2 = { name: 'b.png', size: 20 }
+    const f3 = { name: 'c.png', size: 30 }
+    const handle = env.kit.upload([f1, f2, f3], {
+      concurrency: 1,
+      retries: 3,
+      onFileError: (err) => { if (err && err.cancelled) cancelledErrs.push(err) },
+    })
+    await tick()
+    assert.equal(env.MockXHR.instances.length, 1, 'only concurrency=1 upload started')
+    assert.equal(handle.items[0].status, 'uploading')
+    assert.equal(handle.items[1].status, 'pending')
+
+    handle.cancel(2)
+    assert.equal(handle.items[1].status, 'cancelled', 'pending item cancelled by id')
+
+    handle.cancel()
+    assert.equal(env.MockXHR.instances[0].aborted, true, 'in-flight XHR aborted')
+    const results = await handle.done
+    assert.equal(results.length, 0, 'cancelled uploads produce no results')
+    assert.ok(handle.items.every((it) => it.status === 'cancelled'))
+    assert.equal(cancelledErrs.length, 1, 'in-flight cancelled item reported via onFileError with err.cancelled=true (pending cancelled once each if started)')
+    assert.equal(env.MockXHR.instances.length, 1, 'no retries after cancellation')
+
+    // Normal upload + link formats
+    const h2 = env.kit.upload([f1, f2], { concurrency: 2 })
+    await tick()
+    const newXhrs = env.MockXHR.instances.slice(1)
+    assert.equal(newXhrs.length, 2)
+    for (const x of newXhrs) {
+      assert.ok(x.url.endsWith('/api/v1/images'), 'logged-in user uploads to /images')
+      x.complete(201, { status: true, data: { key: 'abc', origin_name: 'a.png', links: { url: 'https://img/abc.png', markdown: '![](https://img/abc.png)', thumbnail_url: 'https://img/t/1.png' } } })
+    }
+    const uploaded = await h2
+    assert.equal(uploaded.length, 2)
+    assert.equal(env.kit.link(uploaded[0], 'markdown'), '![](https://img/abc.png)')
+    assert.equal(env.kit.link(uploaded[0], 'url'), 'https://img/abc.png')
+    assert.equal(env.kit.link(uploaded[0], '![{name}]({url})'), '![a.png](https://img/abc.png)')
+  }
+
+  // 4. Guest upload endpoint selection when session is null
+  {
+    const env = createEnv()
+    env.setFetchHandler(async (url) => {
+      if (url === '/api/v1/users/me') return { status: 401, body: { status: false, message: 'guest' } }
+      if (url === '/api/v1/auth/refresh') return { status: 401, body: { status: false, message: 'no refresh' } }
+      throw new Error('unexpected url ' + url)
+    })
+    const h = env.kit.upload([{ name: 'g.png', size: 5 }], { retries: 0 })
+    await tick()
+    const xhr = env.MockXHR.instances[0]
+    assert.ok(xhr.url.endsWith('/api/v1/upload'), 'guest uploads go to /upload, got ' + xhr.url)
+    xhr.complete(200, { status: true, data: { key: 'g', links: { url: 'https://img/g.png' } } })
+    await h.done
+    assert.equal(h.items[0].status, 'done')
+  }
+
+  console.log('kit_test.mjs: all assertions passed')
+}
+
+run().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})
