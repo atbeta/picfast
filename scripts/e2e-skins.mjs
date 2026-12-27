@@ -744,6 +744,60 @@ async function main() {
 
   // Reset active skin to default for cleanliness
   await setActiveSkin('default')
+  // --- Phase 7: Mobile viewport integrity across all 5 skins (390px touch) ---
+  {
+    const mobileCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      storageState: memberStorageState,
+    })
+    const mp = await mobileCtx.newPage()
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+      await setActiveSkin(sid)
+      await mp.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+      await mp.waitForTimeout(500)
+      const mm = await mp.evaluate(() => {
+        const trig = document.querySelector('[data-testid="account-trigger"]')
+        const r = trig ? trig.getBoundingClientRect() : null
+        const navHs = Array.from(document.querySelectorAll('header nav a')).filter((a) => a.getBoundingClientRect().width > 0).map((a) => a.getBoundingClientRect().height)
+        return {
+          innerW: Math.round(window.innerWidth),
+          docW: document.documentElement.scrollWidth,
+          trigLeft: r ? r.left : -1,
+          trigRight: r ? r.right : 99999,
+          maxNavH: navHs.length ? Math.max(...navHs) : 0,
+        }
+      })
+      const ok = mm.innerW <= 391 && mm.docW <= 391 && mm.trigLeft >= 0 && mm.trigRight <= 391 && mm.maxNavH <= 48
+      check(ok, `[${sid}] Mobile 390px header fits without viewport expansion, account menu reachable and nav unsqueezed`, JSON.stringify(mm))
+    }
+    // Lumen empty albums state renders explanatory row on a brand-new empty account
+    const freshReg = await fetch(BASE + '/api/v1/auth/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Empty Lib User', email: 'empty-' + Date.now() + '@e2e.local', password: 'EmptyPass123!' }),
+    })
+    const freshBody = await freshReg.json()
+    const ft = freshBody.data && (freshBody.data.access_token || (freshBody.data.tokens && freshBody.data.tokens.access_token))
+    if (ft) {
+      const emptyCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+      await emptyCtx.addCookies([{ name: 'picfast_token', value: ft, url: BASE }])
+      const ep = await emptyCtx.newPage()
+      await setActiveSkin('lumen')
+      await ep.goto(BASE + '/albums', { waitUntil: 'networkidle' })
+      await ep.evaluate((token) => localStorage.setItem('token', token), ft)
+      await ep.goto(BASE + '/albums', { waitUntil: 'networkidle' })
+      await ep.waitForTimeout(500)
+      const lumenAlbText = await ep.locator('body').innerText()
+      check(lumenAlbText.includes('No albums yet') || lumenAlbText.includes('还没有相册'), 'Lumen empty albums page on empty account shows helpful empty-state guidance')
+      await emptyCtx.close()
+    } else {
+      check(false, 'Could not create fresh empty account for Lumen empty-state test')
+    }
+    await mobileCtx.close()
+    await setActiveSkin('default')
+  }
+
   await browser.close()
 
   console.log(`\n=== SUMMARY: ${results.length} checks, ${failures.length} failed ===`)

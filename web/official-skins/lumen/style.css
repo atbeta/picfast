@@ -576,3 +576,34 @@ html:not(.dark) .stage-corner-hud { background: rgba(255,255,255,0.88); }
   border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px; background: var(--surface);
 }
 .acc-login { border-color: var(--accent); color: var(--accent); margin-left: 4px; }
+
+/* lumen-mobile-header-fix */
+@media (max-width: 860px) {
+  .l-header {
+    height: auto;
+    min-height: 52px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 14px 6px;
+  }
+  .l-brand { font-size: 13px; letter-spacing: 0.16em; }
+  .l-tools { margin-left: auto; gap: 4px; align-items: center; }
+  .l-tools .l-keybtn { min-width: 28px; height: 26px; padding: 0 6px; font-size: 10px; }
+  .l-tools .acc-wrap { margin-left: 0; }
+  .l-tools .acc-trigger { max-width: 92px; padding: 4px 7px; font-size: 10px; height: 26px; }
+  .l-nav {
+    order: 3;
+    flex: 0 0 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding-bottom: 4px;
+  }
+  .l-nav a {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+  .l-main { padding: 20px 14px 96px; }
+}

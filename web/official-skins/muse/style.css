@@ -480,3 +480,34 @@ body {
   font-size: 12px; letter-spacing: 0.08em; text-decoration: none; color: var(--gold);
   border: 1px solid var(--line-strong); padding: 6px 12px; margin-left: 8px;
 }
+
+/* muse-mobile-header-fix */
+@media (max-width: 860px) {
+  .muse-header {
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    padding: 18px 20px 14px;
+  }
+  .muse-brand { font-size: 19px; }
+  .muse-controls { margin-left: auto; gap: 8px; font-size: 11px; }
+  .muse-controls .sep { display: none; }
+  .muse-controls .acc-wrap { margin-left: 2px; }
+  .muse-controls .acc-trigger { max-width: 110px; padding: 5px 9px; font-size: 11px; }
+  .muse-controls #themeBtn { font-size: 11px; white-space: nowrap; }
+  .muse-nav {
+    order: 3;
+    flex: 0 0 100%;
+    flex-wrap: nowrap;
+    gap: 16px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .muse-nav a {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 6px 0;
+    letter-spacing: 0.08em;
+  }
+  .muse-main { padding: 18px 18px 72px; }
+}

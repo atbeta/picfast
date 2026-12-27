@@ -11,6 +11,7 @@
       navAlbums: '02 相册',
       navTags: '03 标签',
       navSettings: '设置',
+      emptyAlbums: '还没有相册。在右上角点击「+ 新建相册」开始整理照片。',
       navAdmin: '管理后台',
       navLogout: '退出登录',
       navRegister: '注册',
@@ -83,6 +84,7 @@
       navAlbums: '02 ALBUMS',
       navTags: '03 TAGS',
       navSettings: 'Settings',
+      emptyAlbums: 'No albums yet. Use "+ New album" in the top right to organize your photos.',
       navAdmin: 'Admin Console',
       navLogout: 'Sign out',
       navRegister: 'Sign up',
@@ -288,7 +290,7 @@
     var tagMap = { gallery: t('galleryTag'), image: 'SPECIMEN', home: t('homeTag'), albums: 'ALBUMS / 02', tags: 'TAGS / 03', upload: 'INTAKE / 04' };
     document.getElementById('routeTag').textContent = tagMap[route] || 'BENCH';
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
-    document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? '☾' : '☼';
+    document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? 'DARK' : 'LIGHT';
     var nav = document.getElementById('nav');
     nav.innerHTML = '';
     nav.appendChild(h('a', { href: '/', text: t('navHome'), class: route === 'home' ? 'active' : '' }));
@@ -1070,6 +1072,11 @@
               actions,
             ]));
           });
+          if (!albums.length) {
+            rowsHost.appendChild(h('tr', null, [
+              h('td', { colspan: '5', style: 'text-align:center;padding:40px 16px;color:var(--dim);font-size:12px;line-height:1.8', text: t('emptyAlbums') }),
+            ]));
+          }
         });
 
         function openDetail(a) {

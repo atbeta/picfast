@@ -508,3 +508,12 @@ select.input-line option {
   margin-left: 8px;
 }
 .acc-login { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* tint-mobile-nav-touch */
+@media (max-width: 720px) {
+  .topbar { padding: 14px 16px; gap: 10px 14px; }
+  .nav { gap: 14px; }
+  .nav a { padding: 6px 0; }
+  .topbar-right { margin-left: auto; }
+  .container { padding: 24px 16px 72px; }
+}
