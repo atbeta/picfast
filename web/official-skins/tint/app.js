@@ -23,6 +23,9 @@
       navGallery: '玻璃展廊',
       navAlbums: '相册',
       navSettings: '设置',
+      navAdmin: '管理后台',
+      navLogout: '退出登录',
+      navRegister: '注册',
       navLogin: '登录',
       heroTitle: '每一张照片，都是一块彩色玻璃。',
       heroLead: '把照片拖进来，背景与玻璃色块会跟着它的颜色呼吸。上传完成后一键复制链接。',
@@ -82,6 +85,9 @@
       navGallery: 'Glass Wall',
       navAlbums: 'Albums',
       navSettings: 'Settings',
+      navAdmin: 'Admin Console',
+      navLogout: 'Sign out',
+      navRegister: 'Sign up',
       navLogin: 'Sign in',
       heroTitle: 'Every photograph is a piece of stained glass.',
       heroLead: 'Drop a photo in — the room and glass panes take on its colors. Copy share links in one click.',
@@ -141,6 +147,63 @@
   var t = pf.messages(dict);
   var state = { items: [], format: 'url', resultEl: null };
 
+  function renderAccountMenu(user) {
+    if (!window._accMenuBound) {
+      window._accMenuBound = true;
+      document.addEventListener('mousedown', function (e) {
+        var wrap = document.getElementById('accountWrap');
+        if (!wrap || wrap.contains(e.target)) return;
+        var panel = wrap.querySelector('.acc-panel');
+        if (panel) { panel.hidden = true; var trg = wrap.querySelector('.acc-trigger'); if (trg) trg.setAttribute('aria-expanded', 'false'); }
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        var wrap = document.getElementById('accountWrap');
+        if (!wrap) return;
+        var panel = wrap.querySelector('.acc-panel');
+        if (panel) { panel.hidden = true; var trg = wrap.querySelector('.acc-trigger'); if (trg) trg.setAttribute('aria-expanded', 'false'); }
+      });
+    }
+    var host = document.getElementById('accountWrap');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!user) {
+      host.appendChild(h('a', { class: 'acc-login', href: '/login', text: t('navLogin') }));
+      if (pf.boot && pf.boot.allow_registration) {
+        host.appendChild(h('a', { class: 'acc-reg', href: '/register', text: t('navRegister') }));
+      }
+      return;
+    }
+    var trigger = h('button', {
+      class: 'acc-trigger', type: 'button', 'data-testid': 'account-trigger',
+      'aria-haspopup': 'menu', 'aria-expanded': 'false',
+      text: (user.name || user.email || 'Account') + ' ▾',
+    });
+    var adminLink = user.role === 'admin'
+      ? h('a', { class: 'acc-item', href: '/admin', 'data-testid': 'admin-console-link', role: 'menuitem' }, [
+          h('span', { text: t('navAdmin') }), h('span', { class: 'acc-ext', text: '↗' }),
+        ])
+      : null;
+    var panel = h('div', { class: 'acc-panel', hidden: true, role: 'menu' }, [
+      user.email ? h('div', { class: 'acc-email', text: user.email }) : null,
+      h('a', { class: 'acc-item', href: '/settings/account', role: 'menuitem' }, [
+        h('span', { text: t('navSettings') }), h('span', { class: 'acc-ext', text: '↗' }),
+      ]),
+      adminLink,
+      h('div', { class: 'acc-sep' }),
+      h('button', {
+        class: 'acc-item acc-logout', type: 'button', role: 'menuitem', text: t('navLogout'),
+        onclick: function () { pf.logout(); },
+      }),
+    ]);
+    trigger.addEventListener('click', function (e) {
+      e.stopPropagation();
+      panel.hidden = !panel.hidden;
+      trigger.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+    });
+    host.appendChild(h('div', { class: 'acc-menu-root' }, [trigger, panel]));
+  }
+
   function applyHeader() {
     var name = (pf.boot && pf.boot.app_name) || 'PicFast';
     document.getElementById('brand').textContent = name;
@@ -156,11 +219,11 @@
     Array.prototype.forEach.call(links, function (a) {
       a.classList.toggle('active', a.getAttribute('data-route') === cur);
     });
+    renderAccountMenu(null);
   }
 
   function syncAuthLinks(u) {
-    document.getElementById('settingsLink').hidden = !u;
-    document.getElementById('loginLink').hidden = !!u;
+    renderAccountMenu(u);
   }
 
   document.getElementById('langBtn').addEventListener('click', function () {
@@ -330,8 +393,7 @@
 
   function renderHome() {
     pf.session().then(function (u) {
-      document.getElementById('settingsLink').hidden = !u;
-      document.getElementById('loginLink').hidden = !!u;
+      syncAuthLinks(u);
     });
 
     if (pf.boot && pf.boot.allow_guest_upload === false) {

@@ -20,6 +20,9 @@
       navAlbums: '相册',
       navTags: '标签',
       navSettings: '设置',
+      navAdmin: '管理后台',
+      navLogout: '退出登录',
+      navRegister: '注册',
       navLogin: '登录',
       badge: '免登录也能玩 ✦',
       titleA: '把图片变成',
@@ -82,6 +85,9 @@
       navAlbums: 'Albums',
       navTags: 'Tags',
       navSettings: 'Settings',
+      navAdmin: 'Admin Console',
+      navLogout: 'Sign out',
+      navRegister: 'Sign up',
       navLogin: 'Sign in',
       badge: 'No sign-up needed ✦',
       titleA: 'Turn pixels into',
@@ -200,6 +206,66 @@
     setTimeout(function () { layer.innerHTML = ''; }, 2300);
   }
 
+  function bindAccountMenuOnce() {
+    if (window._accMenuBound) return;
+    window._accMenuBound = true;
+    document.addEventListener('mousedown', function (e) {
+      var wrap = document.getElementById('accountWrap');
+      if (!wrap || wrap.contains(e.target)) return;
+      var panel = wrap.querySelector('.acc-panel');
+      if (panel) { panel.hidden = true; var trg = wrap.querySelector('.acc-trigger'); if (trg) trg.setAttribute('aria-expanded', 'false'); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      var wrap = document.getElementById('accountWrap');
+      if (!wrap) return;
+      var panel = wrap.querySelector('.acc-panel');
+      if (panel) { panel.hidden = true; var trg = wrap.querySelector('.acc-trigger'); if (trg) trg.setAttribute('aria-expanded', 'false'); }
+    });
+  }
+
+  function renderAccountMenu(user) {
+    bindAccountMenuOnce();
+    var host = document.getElementById('accountWrap');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!user) {
+      host.appendChild(h('a', { class: 'acc-login', href: '/login', text: t('navLogin') }));
+      if (pf.boot && pf.boot.allow_registration) {
+        host.appendChild(h('a', { class: 'acc-reg', href: '/register', text: t('navRegister') }));
+      }
+      return;
+    }
+    var trigger = h('button', {
+      class: 'acc-trigger', type: 'button', 'data-testid': 'account-trigger',
+      'aria-haspopup': 'menu', 'aria-expanded': 'false',
+      text: (user.name || user.email || 'Account') + ' ▾',
+    });
+    var adminLink = user.role === 'admin'
+      ? h('a', { class: 'acc-item', href: '/admin', 'data-testid': 'admin-console-link', role: 'menuitem' }, [
+          h('span', { text: t('navAdmin') }), h('span', { class: 'acc-ext', text: '↗' }),
+        ])
+      : null;
+    var panel = h('div', { class: 'acc-panel', hidden: true, role: 'menu' }, [
+      user.email ? h('div', { class: 'acc-email', text: user.email }) : null,
+      h('a', { class: 'acc-item', href: '/settings/account', role: 'menuitem' }, [
+        h('span', { text: t('navSettings') }), h('span', { class: 'acc-ext', text: '↗' }),
+      ]),
+      adminLink,
+      h('div', { class: 'acc-sep' }),
+      h('button', {
+        class: 'acc-item acc-logout', type: 'button', role: 'menuitem', text: t('navLogout'),
+        onclick: function () { pf.logout(); },
+      }),
+    ]);
+    trigger.addEventListener('click', function (e) {
+      e.stopPropagation();
+      panel.hidden = !panel.hidden;
+      trigger.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+    });
+    host.appendChild(h('div', { class: 'acc-menu-root' }, [trigger, panel]));
+  }
+
   function buildNav() {
     var nav = document.getElementById('nav');
     nav.innerHTML = '';
@@ -207,11 +273,7 @@
     nav.appendChild(h('a', { href: '/gallery', text: t('navGallery'), class: state.route === 'gallery' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/albums', text: t('navAlbums'), class: state.route === 'albums' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/tags', text: t('navTags'), class: state.route === 'tags' ? 'active' : '' }));
-    if (state.user) {
-      nav.appendChild(h('a', { href: '/settings/account', text: t('navSettings') }));
-    } else {
-      nav.appendChild(h('a', { href: '/login', text: t('navLogin') }));
-    }
+    renderAccountMenu(state.user);
   }
 
   function updateChrome() {

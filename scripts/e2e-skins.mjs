@@ -679,6 +679,69 @@ async function main() {
     check(false, 'Phase 5 default skin polish checks threw unexpectedly', e.message)
   }
 
+  // --- Phase 6: Account menu placement, admin entry & cross-shell round-trip ---
+  {
+    const acCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, storageState: memberStorageState })
+    const ap = await acCtx.newPage()
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+      await setActiveSkin(sid)
+      await ap.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+      const trig = ap.locator('[data-testid="account-trigger"]').first()
+      await trig.waitFor({ state: 'visible', timeout: 10000 })
+      await trig.click()
+      let adminVisible = true
+      await ap.locator('[data-testid="admin-console-link"]:visible').first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => { adminVisible = false })
+      const settingsInMenu = await ap.locator('a[href="/settings/account"]:visible').count()
+      const settingsInNav = await ap.locator('header nav a[href="/settings/account"], header nav a[href="/admin"]').count()
+      check(adminVisible && settingsInMenu >= 1 && settingsInNav === 0, `[${sid}] Admin dropdown has Settings & Admin Console; primary nav only has skin routes`, `adminVisible=${adminVisible} settingsInMenu=${settingsInMenu} settingsInNav=${settingsInNav}`)
+    }
+
+    await setActiveSkin('pop')
+    await ap.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+    await ap.locator('[data-testid="account-trigger"]').first().click()
+    const [adminResp] = await Promise.all([
+      ap.waitForNavigation({ waitUntil: 'networkidle' }),
+      ap.locator('[data-testid="admin-console-link"]:visible').first().click(),
+    ])
+    check(new URL(ap.url()).pathname.startsWith('/admin') && !adminResp.headers()['x-picfast-skin'], 'Dropdown Admin Console link enters official admin shell')
+
+    await ap.goto(BASE + '/settings/account', { waitUntil: 'networkidle' })
+    const backLink = ap.locator('a[href="/gallery"]').filter({ hasText: /返回图库|Back to gallery/ }).first()
+    await backLink.waitFor({ state: 'visible', timeout: 8000 })
+    const [backResp] = await Promise.all([
+      ap.waitForNavigation({ waitUntil: 'networkidle' }),
+      backLink.click(),
+    ])
+    check(new URL(ap.url()).pathname === '/gallery' && backResp.headers()['x-picfast-skin'] === 'pop', 'Official settings shell Back-to-gallery returns to active skin (pop) gallery')
+    await acCtx.close()
+
+    const regRes = await fetch(BASE + '/api/v1/auth/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Regular User', email: 'regular-' + Date.now() + '@e2e.local', password: 'RegularPass123!' }),
+    })
+    const regBody = await regRes.json()
+    const regTokens = (regBody.data && (regBody.data.access_token ? regBody.data : regBody.data.tokens)) || null
+    check(regRes.status < 300 && !!regTokens, 'Registered non-admin account via API for role-visibility test')
+    if (regTokens) {
+      const uCtx = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+      await uCtx.addCookies([{ name: 'picfast_token', value: regTokens.access_token, url: BASE }])
+      const up = await uCtx.newPage()
+      await up.goto(BASE + '/gallery', { waitUntil: 'domcontentloaded' }).catch(() => {})
+      await up.evaluate((t) => localStorage.setItem('token', t), regTokens.access_token)
+      for (const sid of ['default', 'pop', 'muse']) {
+        await setActiveSkin(sid)
+        await up.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+        await up.locator('[data-testid="account-trigger"]').first().waitFor({ state: 'visible', timeout: 10000 })
+        await up.locator('[data-testid="account-trigger"]').first().click()
+        const visibleAdminLinks = await up.locator('a[href="/admin"]:visible').count()
+        const settingsVisible = await up.locator('a[href="/settings/account"]:visible').count()
+        check(visibleAdminLinks === 0 && settingsVisible >= 1, `[${sid}] Non-admin user menu shows Settings but no Admin Console entry`, `visibleAdmin=${visibleAdminLinks} settings=${settingsVisible}`)
+      }
+      await uCtx.close()
+    }
+    await setActiveSkin('default')
+  }
+
   // Reset active skin to default for cleanliness
   await setActiveSkin('default')
   await browser.close()

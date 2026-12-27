@@ -157,6 +157,7 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
               <div className="relative" ref={menuRef}>
                 <button
                   type="button"
+                  data-testid="account-trigger"
                   onClick={() => setMenuOpen((v) => !v)}
                   className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card py-1 pl-2.5 pr-2 text-xs font-medium hover:bg-muted/50"
                 >
@@ -165,12 +166,12 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
                 </button>
                 {menuOpen && (
                   <div className="pf-skin-mat absolute right-0 top-full mt-2 w-44 rounded-xl p-1.5 shadow-lg">
-                    <a href="/settings/account" className="block rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
-                      {t('skin.settingsTitle')}
+                    <a href="/settings/account" className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
+                      <span>{t('skin.settingsTitle')}</span><span className="text-xs text-muted-foreground">↗</span>
                     </a>
                     {user.role === 'admin' && (
-                      <a href="/admin" className="block rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
-                        {t('skin.adminTitle')}
+                      <a href="/admin" data-testid="admin-console-link" className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted">
+                        <span>{t('skin.adminTitle')}</span><span className="text-xs text-muted-foreground">↗</span>
                       </a>
                     )}
                     <div className="my-1 h-px bg-border/60" />

@@ -567,3 +567,35 @@ html.dark .fmt-chip.active { background: var(--lilac); }
   color: var(--muted);
   font-size: 15px;
 }
+
+
+.acc-wrap { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.acc-menu-root { position: relative; }
+.acc-trigger {
+  font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+  background: var(--card); color: var(--ink); border: 2.5px solid var(--line);
+  border-radius: 999px; padding: 6px 14px; box-shadow: 3px 3px 0 var(--line);
+  max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.acc-panel {
+  position: absolute; right: 0; top: calc(100% + 10px); width: 224px; z-index: 300;
+  background: var(--card); color: var(--ink); border: 2.5px solid var(--line);
+  border-radius: 16px; box-shadow: 6px 6px 0 var(--line); padding: 8px;
+}
+.acc-panel[hidden] { display: none; }
+.acc-email { font-size: 11px; color: var(--muted); padding: 4px 10px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-item {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 9px 10px; border: 0; background: transparent; color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 700; text-align: left; text-decoration: none;
+  border-radius: 10px; cursor: pointer;
+}
+.acc-item:hover { background: var(--paper); }
+.acc-logout { color: #d63c5a; }
+.acc-sep { height: 2px; background: var(--line); opacity: 0.12; margin: 4px 6px; }
+.acc-ext { font-size: 12px; opacity: 0.55; }
+.acc-login, .acc-reg {
+  font-size: 13px; font-weight: 800; text-decoration: none; color: var(--ink);
+  border: 2.5px solid var(--line); border-radius: 999px; padding: 6px 13px; background: var(--card);
+}
+.acc-login { background: var(--yellow); }
