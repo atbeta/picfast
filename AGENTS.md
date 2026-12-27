@@ -84,6 +84,7 @@ risk: <compat / rollback / migration>
 
 - subject 必须单一意图，避免使用 `and/with/consolidate` 拼接多目标。
 - `feat/fix/perf` 的 subject 应使用“用户结果表达”，不要写实现细节。
+- subject 与 body 均使用英文，延续仓库既有 Conventional Commits 写法；不要用中文写提交标题或正文。
 - 当 staged 文件数 `>= 4` 时，body 必须包含 `2-4` 条 bullet。
 - `risk` 可按需出现；本仓库不强制每次都写 changelog/release note 行。
 
@@ -94,7 +95,8 @@ risk: <compat / rollback / migration>
 
 ### 4.5 提交前自检清单
 
-- [ ] subject 单一意图，且 `<=72` 字符
+- [ ] subject 单一意图，且 `<=72` 字符，全为英文
+- [ ] body bullet 全为英文
 - [ ] type 在白名单内
 - [ ] 多文件提交时，body 满足 `2-4` 条 bullet
 - [ ] 第一条解释 why，第二条解释 impact
