@@ -550,6 +550,13 @@ paths:
         - $ref: "#/components/parameters/AlbumIdParam"
         - $ref: "#/components/parameters/KeywordParam"
         - $ref: "#/components/parameters/ExtensionParam"
+        - name: permission
+          in: query
+          description: 'Filter by visibility: 1 = public, 0 = private. Omit for all.'
+          required: false
+          schema:
+            type: integer
+            enum: [0, 1]
         - $ref: "#/components/parameters/DateFromParam"
         - $ref: "#/components/parameters/DateToParam"
       responses:

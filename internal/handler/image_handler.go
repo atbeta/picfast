@@ -234,16 +234,24 @@ func (h *ImageHandler) List(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var permFilter pgtype.Int2
+	if pv := r.FormValue("permission"); pv == "0" || pv == "1" {
+		if n, err := strconv.ParseInt(pv, 10, 16); err == nil {
+			permFilter = pgtype.Int2{Int16: int16(n), Valid: true}
+		}
+	}
+
 	params := sqlc.ListImagesByUserParams{
-		UserID:    domain.PgInt8(userID),
-		AlbumID:   domain.PgInt8Ptr(albumID),
-		Keyword:   domain.PgTextNonEmpty(r.FormValue("keyword")),
-		Extension: domain.PgTextNonEmpty(r.FormValue("extension")),
-		DateFrom:  domain.PgTimeWithZonePtr(dateFrom),
-		DateTo:    domain.PgTimeWithZonePtr(dateTo),
-		TagIds:    tagIDs,
-		Limit:     pageSize,
-		Offset:    (page - 1) * pageSize,
+		UserID:     domain.PgInt8(userID),
+		AlbumID:    domain.PgInt8Ptr(albumID),
+		Keyword:    domain.PgTextNonEmpty(r.FormValue("keyword")),
+		Extension:  domain.PgTextNonEmpty(r.FormValue("extension")),
+		Permission: permFilter,
+		DateFrom:   domain.PgTimeWithZonePtr(dateFrom),
+		DateTo:     domain.PgTimeWithZonePtr(dateTo),
+		TagIds:     tagIDs,
+		Limit:      pageSize,
+		Offset:     (page - 1) * pageSize,
 	}
 	images, err := h.db.ListImagesByUser(r.Context(), params)
 	if err != nil {
@@ -252,13 +260,14 @@ func (h *ImageHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	total, err := h.db.CountImagesByUser(r.Context(), sqlc.CountImagesByUserParams{
-		UserID:    domain.PgInt8(userID),
-		AlbumID:   domain.PgInt8Ptr(albumID),
-		Keyword:   params.Keyword,
-		Extension: params.Extension,
-		DateFrom:  params.DateFrom,
-		DateTo:    params.DateTo,
-		TagIds:    tagIDs,
+		UserID:     domain.PgInt8(userID),
+		AlbumID:    domain.PgInt8Ptr(albumID),
+		Keyword:    params.Keyword,
+		Extension:  params.Extension,
+		Permission: params.Permission,
+		DateFrom:   params.DateFrom,
+		DateTo:     params.DateTo,
+		TagIds:     tagIDs,
 	})
 	if err != nil {
 		slog.Warn("failed to count images", "error", err, "user_id", userID)

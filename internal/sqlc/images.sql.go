@@ -85,19 +85,21 @@ WHERE user_id = $1
   AND ($2::bigint IS NULL OR album_id = $2)
   AND ($3::text IS NULL OR origin_name ILIKE '%' || $3 || '%')
   AND ($4::text IS NULL OR extension = $4)
-  AND ($5::timestamptz IS NULL OR created_at >= $5)
-  AND ($6::timestamptz IS NULL OR created_at <= $6)
-  AND ($7::bigint[] IS NULL OR EXISTS (SELECT 1 FROM image_tags WHERE image_tags.image_id = images.id AND tag_id = ANY($7::bigint[])))
+  AND ($5::smallint IS NULL OR permission = $5::smallint)
+  AND ($6::timestamptz IS NULL OR created_at >= $6)
+  AND ($7::timestamptz IS NULL OR created_at <= $7)
+  AND ($8::bigint[] IS NULL OR EXISTS (SELECT 1 FROM image_tags WHERE image_tags.image_id = images.id AND tag_id = ANY($8::bigint[])))
 `
 
 type CountImagesByUserParams struct {
-	UserID    pgtype.Int8        `json:"user_id"`
-	AlbumID   pgtype.Int8        `json:"album_id"`
-	Keyword   pgtype.Text        `json:"keyword"`
-	Extension pgtype.Text        `json:"extension"`
-	DateFrom  pgtype.Timestamptz `json:"date_from"`
-	DateTo    pgtype.Timestamptz `json:"date_to"`
-	TagIds    []int64            `json:"tag_ids"`
+	UserID     pgtype.Int8        `json:"user_id"`
+	AlbumID    pgtype.Int8        `json:"album_id"`
+	Keyword    pgtype.Text        `json:"keyword"`
+	Extension  pgtype.Text        `json:"extension"`
+	Permission pgtype.Int2        `json:"permission"`
+	DateFrom   pgtype.Timestamptz `json:"date_from"`
+	DateTo     pgtype.Timestamptz `json:"date_to"`
+	TagIds     []int64            `json:"tag_ids"`
 }
 
 func (q *Queries) CountImagesByUser(ctx context.Context, arg CountImagesByUserParams) (int64, error) {
@@ -106,6 +108,7 @@ func (q *Queries) CountImagesByUser(ctx context.Context, arg CountImagesByUserPa
 		arg.AlbumID,
 		arg.Keyword,
 		arg.Extension,
+		arg.Permission,
 		arg.DateFrom,
 		arg.DateTo,
 		arg.TagIds,
@@ -680,23 +683,25 @@ WHERE images.user_id = $1
   AND ($4::bigint IS NULL OR images.album_id = $4)
   AND ($5::text IS NULL OR images.origin_name ILIKE '%' || $5 || '%')
   AND ($6::text IS NULL OR images.extension = $6)
-  AND ($7::timestamptz IS NULL OR images.created_at >= $7)
-  AND ($8::timestamptz IS NULL OR images.created_at <= $8)
-  AND ($9::bigint[] IS NULL OR EXISTS (SELECT 1 FROM image_tags WHERE image_tags.image_id = images.id AND tag_id = ANY($9::bigint[])))
+  AND ($7::smallint IS NULL OR images.permission = $7::smallint)
+  AND ($8::timestamptz IS NULL OR images.created_at >= $8)
+  AND ($9::timestamptz IS NULL OR images.created_at <= $9)
+  AND ($10::bigint[] IS NULL OR EXISTS (SELECT 1 FROM image_tags WHERE image_tags.image_id = images.id AND tag_id = ANY($10::bigint[])))
 ORDER BY images.created_at DESC
 LIMIT $2 OFFSET $3
 `
 
 type ListImagesByUserParams struct {
-	UserID    pgtype.Int8        `json:"user_id"`
-	Limit     int32              `json:"limit"`
-	Offset    int32              `json:"offset"`
-	AlbumID   pgtype.Int8        `json:"album_id"`
-	Keyword   pgtype.Text        `json:"keyword"`
-	Extension pgtype.Text        `json:"extension"`
-	DateFrom  pgtype.Timestamptz `json:"date_from"`
-	DateTo    pgtype.Timestamptz `json:"date_to"`
-	TagIds    []int64            `json:"tag_ids"`
+	UserID     pgtype.Int8        `json:"user_id"`
+	Limit      int32              `json:"limit"`
+	Offset     int32              `json:"offset"`
+	AlbumID    pgtype.Int8        `json:"album_id"`
+	Keyword    pgtype.Text        `json:"keyword"`
+	Extension  pgtype.Text        `json:"extension"`
+	Permission pgtype.Int2        `json:"permission"`
+	DateFrom   pgtype.Timestamptz `json:"date_from"`
+	DateTo     pgtype.Timestamptz `json:"date_to"`
+	TagIds     []int64            `json:"tag_ids"`
 }
 
 type ListImagesByUserRow struct {
@@ -738,6 +743,7 @@ func (q *Queries) ListImagesByUser(ctx context.Context, arg ListImagesByUserPara
 		arg.AlbumID,
 		arg.Keyword,
 		arg.Extension,
+		arg.Permission,
 		arg.DateFrom,
 		arg.DateTo,
 		arg.TagIds,

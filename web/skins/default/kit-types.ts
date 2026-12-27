@@ -127,6 +127,7 @@ export interface PicFastKit {
       album_id?: number
       keyword?: string
       extension?: string
+      permission?: number
       tag_ids?: number[] | string
       date_from?: string
       date_to?: string

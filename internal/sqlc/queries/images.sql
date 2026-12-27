@@ -34,6 +34,7 @@ WHERE images.user_id = $1
   AND (sqlc.narg('album_id')::bigint IS NULL OR images.album_id = sqlc.narg('album_id'))
   AND (sqlc.narg('keyword')::text IS NULL OR images.origin_name ILIKE '%' || sqlc.narg('keyword') || '%')
   AND (sqlc.narg('extension')::text IS NULL OR images.extension = sqlc.narg('extension'))
+  AND (sqlc.narg('permission')::smallint IS NULL OR images.permission = sqlc.narg('permission')::smallint)
   AND (sqlc.narg('date_from')::timestamptz IS NULL OR images.created_at >= sqlc.narg('date_from'))
   AND (sqlc.narg('date_to')::timestamptz IS NULL OR images.created_at <= sqlc.narg('date_to'))
   AND (sqlc.narg('tag_ids')::bigint[] IS NULL OR EXISTS (SELECT 1 FROM image_tags WHERE image_tags.image_id = images.id AND tag_id = ANY(sqlc.narg('tag_ids')::bigint[])))
@@ -46,6 +47,7 @@ WHERE user_id = $1
   AND (sqlc.narg('album_id')::bigint IS NULL OR album_id = sqlc.narg('album_id'))
   AND (sqlc.narg('keyword')::text IS NULL OR origin_name ILIKE '%' || sqlc.narg('keyword') || '%')
   AND (sqlc.narg('extension')::text IS NULL OR extension = sqlc.narg('extension'))
+  AND (sqlc.narg('permission')::smallint IS NULL OR permission = sqlc.narg('permission')::smallint)
   AND (sqlc.narg('date_from')::timestamptz IS NULL OR created_at >= sqlc.narg('date_from'))
   AND (sqlc.narg('date_to')::timestamptz IS NULL OR created_at <= sqlc.narg('date_to'))
   AND (sqlc.narg('tag_ids')::bigint[] IS NULL OR EXISTS (SELECT 1 FROM image_tags WHERE image_tags.image_id = images.id AND tag_id = ANY(sqlc.narg('tag_ids')::bigint[])));
