@@ -170,18 +170,22 @@
       else if (k.indexOf('on') === 0) el.addEventListener(k.slice(2), v);
       else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
     });
-    (kids || []).forEach(function (c) {
+    var list = kids == null ? [] : (Array.isArray(kids) ? kids : [kids]);
+    list.forEach(function (c) {
       if (c == null || c === false) return;
-      el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
     });
     return el;
   }
 
   function fmtBytes(b) {
-    if (!b) return '0 B';
-    if (b < 1024) return b + ' B';
-    if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
-    return (b / 1048576).toFixed(2) + ' MB';
+    if (!b || b <= 0) return '0 B';
+    var kb = 1024, mb = kb * 1024, gb = mb * 1024;
+    if (b < kb) return b + ' B';
+    if (b < mb) return (b / kb).toFixed(1) + ' KB';
+    if (b < gb) return (b / mb).toFixed(1) + ' MB';
+    var g = (b / gb).toFixed(b >= 10 * gb ? 0 : 1).replace(/\.0$/, '');
+    return g + ' GB';
   }
 
   var toastTimer = null;

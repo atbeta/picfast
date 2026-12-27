@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Sun, Moon, ChevronDown, UploadCloud, RotateCw, X } from 'lucide-react'
+import { Sun, Moon, ChevronDown, UploadCloud, RotateCw, X, Check, Copy } from 'lucide-react'
 
 import { getKit, type KitBoot } from './kit-types'
 import { useSkinSession, useUploadQueueOptional } from './skin-context'
@@ -15,6 +15,7 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
   const queue = useUploadQueueOptional()
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => kit.theme())
   const [menuOpen, setMenuOpen] = useState(false)
+  const [copiedLocalId, setCopiedLocalId] = useState<number | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -202,11 +203,20 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
 
         {user && (
           <nav className="flex items-center gap-1 overflow-x-auto border-t border-border/25 px-4 py-2 sm:hidden">
-            {navItems.map((item) => (
-              <Link key={item.to} to={item.to} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted">
-                {item.label}
-              </Link>
-            ))}
+            {navItems.map((item) => {
+              const active = location.pathname === item.to
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                    active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              )
+            })}
           </nav>
         )}
       </header>
@@ -235,34 +245,81 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
         </div>
       )}
 
-      {queue && queue.items.some((it) => it.status === 'pending' || it.status === 'uploading' || it.status === 'error') && (
+      {queue && queue.items.length > 0 && (
         <div className="pf-skin-mat fixed bottom-4 right-4 z-40 w-[min(92vw,380px)] rounded-2xl p-4 shadow-xl">
-          <div className="mb-3 flex items-center justify-between text-xs font-semibold">
-            <span>{t('skin.uploadingCount', { count: queue.activeCount })}</span>
-            <button type="button" onClick={queue.clearFinished} className="text-muted-foreground hover:text-foreground">
-              <X className="size-3.5" />
-            </button>
+          <div className="mb-3 flex items-center justify-between gap-2 text-xs font-semibold">
+            <span>{queue.activeCount > 0 ? t('skin.uploadingCount', { count: queue.activeCount }) : t('skin.uploadFinishedAll')}</span>
+            <div className="flex items-center gap-2">
+              {queue.activeCount > 0 && (
+                <button
+                  type="button"
+                  onClick={queue.cancelAll}
+                  className="text-xs font-normal text-muted-foreground hover:text-destructive"
+                >
+                  {t('skin.cancelAllUploads')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={queue.clearFinished}
+                title={t('common.close')}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
           </div>
-          <div className="max-h-48 space-y-2.5 overflow-y-auto">
-            {queue.items.filter((it) => it.status !== 'done').map((it) => (
+          <div className="max-h-56 space-y-2.5 overflow-y-auto">
+            {queue.items.map((it) => (
               <div key={it.localId} className="flex items-center gap-2.5">
                 <img src={it.previewUrl} alt="" className="size-9 shrink-0 rounded-md object-cover ring-1 ring-border/50" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="truncate text-foreground/85">{it.file.name}</span>
-                    <span className="shrink-0 text-muted-foreground">{it.status === 'error' ? t('skin.uploadFailed') : `${it.progress}%`}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {it.status === 'error' ? t('skin.uploadFailed') : it.status === 'done' ? '100%' : `${it.progress}%`}
+                    </span>
                   </div>
                   {it.status === 'error' ? (
                     <button type="button" onClick={() => queue.retry(it.localId)} className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                       <RotateCw className="size-3" />
                       {t('skin.retry')}
                     </button>
+                  ) : it.status === 'done' ? (
+                    <div className="mt-1 flex items-center justify-between text-xs text-primary">
+                      <span className="inline-flex items-center gap-1"><Check className="size-3" />{t('skin.guestSingleResult')}</span>
+                      {it.result && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void kit.copy(it.result as unknown, 'url').then(() => {
+                              setCopiedLocalId(it.localId)
+                              setTimeout(() => setCopiedLocalId((cur) => (cur === it.localId ? null : cur)), 1200)
+                            })
+                          }}
+                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                        >
+                          {copiedLocalId === it.localId ? <Check className="size-3 text-primary" /> : <Copy className="size-3" />}
+                          {t('skin.copyLink')}
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
                       <div className="h-full rounded-full bg-primary transition-all duration-150" style={{ width: `${it.progress}%` }} />
                     </div>
                   )}
                 </div>
+                {(it.status === 'pending' || it.status === 'uploading') && (
+                  <button
+                    type="button"
+                    onClick={() => queue.cancel(it.localId)}
+                    title={t('common.cancel')}
+                    className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>

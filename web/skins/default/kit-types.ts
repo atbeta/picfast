@@ -133,7 +133,7 @@ export interface PicFastKit {
     }) => Promise<KitPaginated<KitImageListItem>>
     get: (key: string) => Promise<KitImageResponse>
     publicGet: (key: string) => Promise<KitImageResponse>
-    update: (key: string, patch: { permission?: number; album_id?: number }) => Promise<KitImageResponse>
+    update: (key: string, patch: { permission?: number; album_id?: number | null }) => Promise<KitImageResponse>
     remove: (key: string) => Promise<Record<string, never>>
     batchRemove: (keys: string[]) => Promise<unknown>
   }

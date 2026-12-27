@@ -150,7 +150,7 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
   - `list({ page, page_size, album_id, keyword, extension, tag_ids, date_from, date_to })` -> `{ items, total, page, size, total_pages }`；`tag_ids` 可传数字数组（自动拼成逗号分隔）或字符串。列表项含顶层 `url`、`thumbnail_url` 与 `links`。
   - `get(key)` -> `GET /images/{key}`：返回 `ImageResponse`（链接在 `img.links.url`、`img.links.thumbnail_url`，**没有顶层 `url` 字段**）；他人私有图返回 404。
   - `publicGet(key)` -> `GET /public/images/{key}`：未登录也可读取公开图。详情页兼容写法：`pf.images.get(key).catch(() => pf.images.publicGet(key))`。
-  - `update(key, { permission, album_id })` -> `PATCH /images/{key}`（`permission` 1 公开 / 0 私有；后端忽略 null 字段，省略即不修改）。
+  - `update(key, { permission, album_id })` -> `PATCH /images/{key}`（`permission` 1 公开 / 0 私有；省略 `album_id` 保持不变，传 `album_id: null` 移出相册，传正整数 `album_id` 移入本人拥有的相册——非本人相册会返回 400）。
   - `remove(key)` -> `DELETE /images/{key}`（仅所有者）。
   - `batchRemove(keys: string[])` -> `POST /images/batch-delete`（请求体 `{ keys }`，1..200 个 key，仅所有者）。
 - 相册 `pf.albums`：`list({ page, page_size })`（分页）、`create({ name, intro? })`、`update(id, { name?, intro? })`（PUT）、`remove(id)`。相册项 `{ id, name, intro, image_num, created_at }`。

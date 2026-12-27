@@ -1,7 +1,7 @@
 id: tint
 name: 染色 Stained
 description: Seed art skin — glass panes painted from the dominant color of your photographs. Implements home and gallery; other routes fall back to default.
-version: 1.0.0
+version: 1.1.0
 author: PicFast
 homepage: https://github.com/atbeta/picfast
 min_skin_api: 1

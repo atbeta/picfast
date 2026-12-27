@@ -2,6 +2,15 @@
   'use strict';
 
   var pf = window.PicFastKit;
+  function fmtBytes(b) {
+    if (!b || b <= 0) return '0 B';
+    var kb = 1024, mb = kb * 1024, gb = mb * 1024;
+    if (b < kb) return Math.round(b) + ' B';
+    if (b < mb) return (b / kb).toFixed(1) + ' KB';
+    if (b < gb) return (b / mb).toFixed(1) + ' MB';
+    var g = (b / gb).toFixed(b >= 10 * gb ? 0 : 1).replace(/\.0$/, '');
+    return g + ' GB';
+  }
   if (!pf) return;
 
   var dict = {
@@ -156,9 +165,10 @@
       else if (k.indexOf('on') === 0) el.addEventListener(k.slice(2), v);
       else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
     });
-    (kids || []).forEach(function (c) {
+    var list = kids == null ? [] : (Array.isArray(kids) ? kids : [kids]);
+    list.forEach(function (c) {
       if (c == null || c === false) return;
-      el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
     });
     return el;
   }
@@ -314,7 +324,7 @@
       h('p', { class: 'pop-sub', text: t('lead') }),
       h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, [
         h('a', { href: '/gallery', class: 'btn-pop pink', text: t('navGallery') + ' →' }),
-        h('span', { class: 'sticker alt', style: 'margin:0', text: (pf.boot.guest_capacity_bytes / 1048576).toFixed(0) + ' MB MAX' }),
+        h('span', { class: 'sticker alt', style: 'margin:0', text: fmtBytes(pf.boot.guest_capacity_bytes) + ' MAX' }),
       ]),
     ]);
 
@@ -1022,7 +1032,7 @@
       var card = h('div', { class: 'pop-card', style: 'max-width:860px;margin:24px auto;padding:28px' }, [
         h('div', { class: 'preview-box' }, [h('img', { src: img.links.url, style: 'max-height:62vh' })]),
         h('h1', { style: 'font-size:24px;font-weight:900;margin:18px 0 6px', text: img.origin_name }),
-        h('div', { style: 'color:var(--muted);font-size:13px', text: img.width + '×' + img.height + ' · ' + (img.size_bytes / 1024).toFixed(1) + ' KB' }),
+        h('div', { style: 'color:var(--muted);font-size:13px', text: img.width + '×' + img.height + ' · ' + fmtBytes(img.size_bytes) }),
         fmts,
         h('div', { class: 'link-strip' }, [
           linkInp,

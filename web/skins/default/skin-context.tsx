@@ -24,6 +24,8 @@ export interface SkinImage {
 export interface AlbumOption {
   id: number
   name: string
+  intro?: string
+  image_num?: number
 }
 
 export function imageURL(img: SkinImage): string {
@@ -35,9 +37,15 @@ export function imageThumb(img: SkinImage): string {
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  if (!bytes || bytes <= 0) return '0 B'
+  const kb = 1024
+  const mb = kb * 1024
+  const gb = mb * 1024
+  if (bytes < kb) return `${Math.round(bytes)} B`
+  if (bytes < mb) return `${(bytes / kb).toFixed(1)} KB`
+  if (bytes < gb) return `${(bytes / mb).toFixed(1)} MB`
+  const g = (bytes / gb).toFixed(bytes >= 10 * gb ? 0 : 1)
+  return `${g.replace(/\.0$/, '')} GB`
 }
 
 export function formatTTL(ttl?: string, permanentText = '长期保存'): string {
@@ -89,6 +97,8 @@ interface UploadQueueContextValue {
   completedVersion: number
   enqueue: (files: File[], opts?: UploadBatchOptions) => void
   retry: (localId: number) => void
+  cancel: (localId: number) => void
+  cancelAll: () => void
   clearFinished: () => void
 }
 
@@ -153,6 +163,8 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
   const [completedVersion, setCompletedVersion] = useState(0)
   const localSeq = useRef(0)
   const itemsRef = useRef<QueueItem[]>([])
+  const handlesRef = useRef(new Map<number, { handle: { cancel: (id?: number) => void }; kitId: number }>())
+  const optsRef = useRef(new Map<number, UploadBatchOptions>())
   useEffect(() => {
     itemsRef.current = items
   }, [items])
@@ -161,8 +173,9 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
     const byKitId = new Map<number, number>()
     entries.forEach((entry, idx) => {
       byKitId.set(idx + 1, entry.localId)
+      optsRef.current.set(entry.localId, opts ?? {})
     })
-    kit.upload<SkinImage>(files, {
+    const handle = kit.upload<SkinImage>(files, {
       concurrency: 3,
       retries: 1,
       strategyId: opts?.strategyId ?? undefined,
@@ -176,14 +189,26 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
       onFileDone: (res, item) => {
         const lid = byKitId.get(item.id)
         if (lid == null) return
+        handlesRef.current.delete(lid)
         setItems((prev) => prev.map((it) => (it.localId === lid ? { ...it, status: 'done', progress: 100, result: res } : it)))
         setCompletedVersion((v) => v + 1)
       },
       onFileError: (err, item) => {
         const lid = byKitId.get(item.id)
         if (lid == null) return
+        handlesRef.current.delete(lid)
+        if ((err as { cancelled?: boolean } | undefined)?.cancelled) {
+          setItems((prev) => prev.filter((it) => it.localId !== lid))
+          return
+        }
         setItems((prev) => prev.map((it) => (it.localId === lid ? { ...it, status: 'error', error: err.message || String(err) } : it)))
       },
+    })
+    entries.forEach((entry, idx) => {
+      const kitItem = handle.items[idx]
+      if (kitItem) {
+        handlesRef.current.set(entry.localId, { handle, kitId: kitItem.id })
+      }
     })
   }, [kit])
 
@@ -207,8 +232,29 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
     const target = itemsRef.current.find((it) => it.localId === localId)
     if (!target || target.status !== 'error') return
     setItems((prev) => prev.map((it) => (it.localId === localId ? { ...it, status: 'pending', progress: 0, error: undefined } : it)))
-    runBatch([target.file], [{ localId }])
+    runBatch([target.file], [{ localId }], optsRef.current.get(localId))
   }, [runBatch])
+
+  const cancel = useCallback((localId: number) => {
+    const entry = handlesRef.current.get(localId)
+    if (entry) {
+      entry.handle.cancel(entry.kitId)
+      handlesRef.current.delete(localId)
+    }
+    setItems((prev) => prev.filter((it) => it.localId !== localId))
+  }, [])
+
+  const cancelAll = useCallback(() => {
+    const seen = new Set<unknown>()
+    handlesRef.current.forEach((entry) => {
+      if (!seen.has(entry.handle)) {
+        seen.add(entry.handle)
+        entry.handle.cancel()
+      }
+    })
+    handlesRef.current.clear()
+    setItems((prev) => prev.filter((it) => it.status !== 'pending' && it.status !== 'uploading'))
+  }, [])
 
   const clearFinished = useCallback(() => {
     setItems((prev) => prev.filter((it) => it.status === 'pending' || it.status === 'uploading'))
@@ -222,8 +268,10 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
     completedVersion,
     enqueue,
     retry,
+    cancel,
+    cancelAll,
     clearFinished,
-  }), [items, activeCount, completedVersion, enqueue, retry, clearFinished])
+  }), [items, activeCount, completedVersion, enqueue, retry, cancel, cancelAll, clearFinished])
 
   return <UploadQueueContext.Provider value={value}>{children}</UploadQueueContext.Provider>
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -7,7 +7,7 @@ import { Search, Copy, Check, CheckSquare, Square, Trash2, X, ExternalLink, Chev
 
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { getKit } from '../kit-types'
+import { getKit, type KitImageResponse } from '../kit-types'
 import {
   formatBytes,
   imageThumb,
@@ -38,11 +38,24 @@ export function GalleryPage() {
   const kit = getKit()
   const qc = useQueryClient()
   const queue = useUploadQueue()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const initialAlbum = Number(searchParams.get('album_id')) || 0
-  const [page, setPage] = useState(1)
-  const [albumId, setAlbumId] = useState<number>(initialAlbum)
+  const urlAlbum = Number(searchParams.get('album_id')) || 0
+  const tagIdsParam = searchParams.get('tag_ids') || ''
+  const tagIds = useMemo(
+    () => tagIdsParam.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0),
+    [tagIdsParam],
+  )
+  const albumId = urlAlbum
+  const filterKey = `${albumId}|${tagIdsParam}`
+  const [pageState, setPageState] = useState<{ value: number; forKey: string }>({ value: 1, forKey: filterKey })
+  const page = pageState.forKey === filterKey ? pageState.value : 1
+  const setPage = (updater: number | ((prev: number) => number)) => {
+    setPageState((prev) => {
+      const cur = prev.forKey === filterKey ? prev.value : 1
+      return { value: typeof updater === 'function' ? updater(cur) : updater, forKey: filterKey }
+    })
+  }
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [format, setFormat] = useState(() => {
@@ -55,20 +68,25 @@ export function GalleryPage() {
 
   const { data: albumsData } = useQuery({
     queryKey: ['skin-albums'],
-    queryFn: () => kit.api<{ items: AlbumOption[] }>('/albums', { params: { page: 1, page_size: 100 } }),
+    queryFn: () => kit.albums.list({ page: 1, page_size: 100 }) as Promise<{ items: AlbumOption[] }>,
   })
   const albums = albumsData?.items ?? []
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['skin-images', page, albumId, keyword, queue.completedVersion],
+  const { data: tagsData } = useQuery({
+    queryKey: ['skin-tags'],
+    queryFn: () => kit.tags.list(),
+    enabled: tagIds.length > 0,
+  })
+
+  const { data, isLoading } = useQuery<ImagePageData>({
+    queryKey: ['skin-images', page, albumId, keyword, tagIdsParam, queue.completedVersion],
     queryFn: () =>
-      kit.api<ImagePageData>('/images', {
-        params: {
-          page,
-          page_size: pageSize,
-          album_id: albumId || undefined,
-          keyword: keyword || undefined,
-        },
+      kit.images.list({
+        page,
+        page_size: pageSize,
+        album_id: albumId || undefined,
+        keyword: keyword || undefined,
+        tag_ids: tagIds.length ? tagIds : undefined,
       }),
   })
 
@@ -111,7 +129,7 @@ export function GalleryPage() {
     if (!selected.size) return
     if (!window.confirm(t('skin.confirmBatchDelete', { count: selected.size }))) return
     try {
-      await kit.api('/images/batch-delete', { method: 'POST', body: { keys: Array.from(selected) } })
+      await kit.images.batchRemove(Array.from(selected))
       toast.success(t('skin.deleteSuccessSimple'))
       setSelected(new Set())
       await qc.invalidateQueries({ queryKey: ['skin-images'] })
@@ -123,7 +141,7 @@ export function GalleryPage() {
   const deleteOne = async (img: SkinImage) => {
     if (!window.confirm(t('skin.confirmDeleteImage'))) return
     try {
-      await kit.api(`/images/${encodeURIComponent(img.key)}`, { method: 'DELETE' })
+      await kit.images.remove(img.key)
       setActive(null)
       toast.success(t('skin.deleteSuccessSimple'))
       await qc.invalidateQueries({ queryKey: ['skin-images'] })
@@ -134,7 +152,7 @@ export function GalleryPage() {
 
   const updateImageMeta = async (img: SkinImage, body: { permission?: number; album_id?: number | null }) => {
     try {
-      const updated = await kit.api<SkinImage>(`/images/${encodeURIComponent(img.key)}`, { method: 'PATCH', body })
+      const updated = (await kit.images.update(img.key, body)) as KitImageResponse
       setActive((cur) => (cur && cur.key === updated.key ? { ...cur, ...updated } : cur))
       await qc.invalidateQueries({ queryKey: ['skin-images'] })
       toast.success(t('skin.saved'))
@@ -142,6 +160,24 @@ export function GalleryPage() {
       toast.error(t('skin.saveFailed'))
     }
   }
+
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActive(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active])
+
+  const clearTagFilter = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('tag_ids')
+    next.delete('page')
+    setSearchParams(next)
+  }
+
+  const activeAlbum = albumId ? albums.find((a) => a.id === albumId) : undefined
 
   return (
     <SkinShell>
@@ -173,8 +209,12 @@ export function GalleryPage() {
             <select
               value={albumId || 'all'}
               onChange={(e) => {
-                setAlbumId(e.target.value === 'all' ? 0 : Number(e.target.value))
+                const v = e.target.value === 'all' ? 0 : Number(e.target.value)
                 setPage(1)
+                const next = new URLSearchParams(searchParams)
+                if (v) next.set('album_id', String(v))
+                else next.delete('album_id')
+                setSearchParams(next, { replace: true })
               }}
               className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs outline-none"
             >
@@ -210,6 +250,36 @@ export function GalleryPage() {
             </Button>
           </div>
         </div>
+
+        {(tagIds.length > 0 || albumId > 0) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {tagIds.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 font-medium text-primary">
+                #{tagIds.map((id) => tagsData?.find((tg) => tg.id === id)?.name || id).join(', #')}
+                <button type="button" onClick={clearTagFilter} className="rounded-full p-0.5 hover:bg-primary/15" aria-label="Clear tag filter">
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
+            {albumId > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-muted-foreground">
+                {t('skin.albumsPage')}: {activeAlbum?.name || albumId}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams)
+                    next.delete('album_id')
+                    setSearchParams(next)
+                  }}
+                  className="rounded-full p-0.5 hover:bg-background"
+                  aria-label="Clear album filter"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
+          </div>
+        )}
 
         {selected.size > 0 && (
           <div className="pf-skin-mat flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">

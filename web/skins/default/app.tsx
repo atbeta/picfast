@@ -1,9 +1,8 @@
 import { useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
-import { AlbumsPage } from '@/pages/console/albums-page'
-import { TagsPage } from '@/pages/console/tags-page'
-import { SkinShell } from './layout'
+import { AlbumsPage } from './pages/albums-page'
+import { TagsPage } from './pages/tags-page'
 import { useSkinSession } from './skin-context'
 import { HomePage } from './pages/home-page'
 import { GalleryPage } from './pages/gallery-page'
@@ -40,8 +39,8 @@ export function DefaultSkinApp() {
         <Route path="/" element={<HomePage />} />
         <Route path="/gallery" element={<RequireSkinMember><GalleryPage /></RequireSkinMember>} />
         <Route path="/upload" element={<RequireSkinMember><UploadPage /></RequireSkinMember>} />
-        <Route path="/albums" element={<RequireSkinMember><SkinShell><AlbumsPage /></SkinShell></RequireSkinMember>} />
-        <Route path="/tags" element={<RequireSkinMember><SkinShell><TagsPage /></SkinShell></RequireSkinMember>} />
+        <Route path="/albums" element={<RequireSkinMember><AlbumsPage /></RequireSkinMember>} />
+        <Route path="/tags" element={<RequireSkinMember><TagsPage /></RequireSkinMember>} />
         <Route path="/images/:key" element={<ImageDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

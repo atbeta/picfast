@@ -192,6 +192,11 @@ async function main() {
     if (j.status) memberKeys.push(j.data.key)
   }
   check(memberKeys.length === 3, 'Seeded 3 member images via API', memberKeys.join(','))
+  // Pre-create a non-empty album so every skin's /albums is tested with real data
+  const seedAlb = await adminApi('POST', '/albums', { name: 'Matrix Seed Album' })
+  if (seedAlb.data && seedAlb.data.id && memberKeys[0]) {
+    await adminApi('PATCH', '/images/' + memberKeys[0], { album_id: seedAlb.data.id })
+  }
   const firstKey = memberKeys[0]
 
   // --- Phase 2: Admin Appearance UI ---
@@ -480,6 +485,138 @@ async function main() {
     check(false, 'Guest home has no file input despite allow_guest_upload=true')
   }
   await gUp.screenshot({ path: path.join(OUT, 'guest-after-upload-default.png') })
+
+  // --- Phase 5: Default skin native albums/tags, URL filter & queue cancel polish ---
+  try {
+    await setActiveSkin('default')
+    const stamp = String(Date.now()).slice(-6)
+    const albName = '纸上合集-' + stamp
+    const tagName = '纸片标签-' + stamp
+    const pCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, storageState: memberStorageState })
+    const pp = await pCtx.newPage()
+    await pp.goto(BASE + '/albums', { waitUntil: 'networkidle' })
+
+    // 1. Create album via native paper UI
+    await pp.locator('form input').nth(0).fill(albName)
+    await pp.locator('form input').nth(1).fill('E2E polish album')
+    await Promise.all([
+      pp.waitForResponse((r) => r.url().endsWith('/api/v1/albums') && r.request().method() === 'POST'),
+      pp.locator('form button[type="submit"]').click(),
+    ])
+    await pp.locator('text=' + albName).first().waitFor({ state: 'visible', timeout: 8000 })
+    await pp.waitForTimeout(600)
+    check(true, 'Default native AlbumsPage creates album via UI and renders paper card')
+    await pp.screenshot({ path: path.join(OUT, 'default-albums-page.png') })
+
+    // Attach sample image to new album via kit helper in browser
+    const newAlbId = await pp.evaluate(async ([key, nm]) => {
+      const pf = window.PicFastKit
+      const list = await pf.albums.list({ page: 1, page_size: 50 })
+      const alb = list.items.find((a) => a.name === nm)
+      await pf.images.update(key, { album_id: alb.id })
+      return alb.id
+    }, [firstKey, albName])
+    await pp.reload({ waitUntil: 'networkidle' })
+    await pp.waitForTimeout(800)
+    const coverLoaded = await pp.evaluate(() => Array.from(document.querySelectorAll('a[href^="/gallery?album_id="] img')).some((im) => im.naturalWidth > 0))
+    check(coverLoaded, 'Default album card renders loaded cover mosaic thumbnails')
+
+    // Click album cover link -> gallery URL filter chip
+    await Promise.all([
+      pp.waitForNavigation({ waitUntil: 'networkidle' }),
+      pp.locator('a[href="/gallery?album_id=' + newAlbId + '"]').first().click(),
+    ])
+    let albChipVisible = true
+    await pp.locator('button[aria-label="Clear album filter"]').waitFor({ state: 'visible', timeout: 6000 }).catch(() => { albChipVisible = false })
+    check(pp.url().includes('album_id=' + newAlbId) && albChipVisible, 'Clicking album navigates to /gallery?album_id= and shows removable filter chip', 'url=' + pp.url() + ' chipVisible=' + albChipVisible)
+
+    // 2. Detail drawer album select '—' sends album_id: null and actually clears album
+    await pp.locator('.grid .pf-skin-mat.group').first().click()
+    await pp.waitForTimeout(500)
+    const aside = pp.locator('aside').first()
+    const combo = aside.locator('button[role="combobox"], [role="combobox"]').nth(1)
+    if (await combo.count()) {
+      await combo.click()
+      await pp.waitForTimeout(300)
+      const noneOpt = pp.locator('[role="option"]').filter({ hasText: '—' }).first()
+      await noneOpt.click()
+      await pp.waitForTimeout(800)
+      const clearedAlbum = await pp.evaluate(async (key) => (await window.PicFastKit.images.get(key)).album_id, firstKey)
+      check(clearedAlbum === null, 'Gallery detail drawer album "—" PATCH album_id:null actually removes image from album', 'got album_id=' + clearedAlbum)
+    } else {
+      check(false, 'Detail drawer album combobox not found')
+    }
+    // Press Escape closes drawer
+    await pp.keyboard.press('Escape')
+    await pp.waitForTimeout(300)
+    check(!(await pp.locator('aside').count()) || !(await pp.locator('aside').first().isVisible()), 'Escape key closes gallery detail drawer')
+
+    // 3. Native TagsPage create + chip navigates to tag-filtered gallery + clear chip
+    await pp.goto(BASE + '/tags', { waitUntil: 'networkidle' })
+    await pp.locator('form input').first().fill(tagName)
+    await Promise.all([
+      pp.waitForResponse((r) => r.url().endsWith('/api/v1/tags') && r.request().method() === 'POST'),
+      pp.locator('form button[type="submit"]').click(),
+    ])
+    const tagLink = pp.locator('a[href^="/gallery?tag_ids="]', { hasText: tagName }).first()
+    await tagLink.waitFor({ state: 'visible', timeout: 8000 })
+    await pp.screenshot({ path: path.join(OUT, 'default-tags-page.png') })
+    const tagId = await tagLink.getAttribute('href')
+    await pp.evaluate(async ([k, nm]) => {
+      const pf = window.PicFastKit
+      const tags = await pf.tags.list()
+      const tg = tags.find((x) => x.name === nm)
+      const imgs = await pf.images.list({ page: 1, page_size: 50 })
+      const target = imgs.items.find((i) => i.key === k)
+      if (target) await pf.tags.addToImage(target.id, tg.id)
+    }, [firstKey, tagName])
+    await Promise.all([
+      pp.waitForNavigation({ waitUntil: 'networkidle' }),
+      tagLink.click(),
+    ])
+    await pp.waitForTimeout(600)
+    const tagChipVisible = await pp.locator('button[aria-label="Clear tag filter"]').isVisible()
+    check(new URL(pp.url()).pathname === '/gallery' && pp.url().includes(tagId) && tagChipVisible, 'Clicking tag chip navigates to tag-filtered gallery with visible tag chip')
+    await pp.screenshot({ path: path.join(OUT, 'default-gallery-tag-filter.png') })
+    await pp.locator('button[aria-label="Clear tag filter"]').click()
+    await pp.waitForTimeout(500)
+    check(!pp.url().includes('tag_ids='), 'Clearing tag chip removes tag_ids filter from URL')
+
+    // Dark mode screenshot of native gallery
+    await pp.evaluate(() => window.PicFastKit.setTheme('dark'))
+    await pp.waitForTimeout(400)
+    await pp.screenshot({ path: path.join(OUT, 'default-gallery-dark.png') })
+    await pp.evaluate(() => window.PicFastKit.setTheme('light'))
+
+    // 4. Floating upload queue single-item cancel via UI X button
+    await pp.route('**/api/v1/images**', async (route) => {
+      if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 700))
+      try { await route.continue() } catch { /* aborted */ }
+    })
+    const dtHandle = await pp.evaluateHandle(() => {
+      const dt = new DataTransfer()
+      dt.items.add(new File([new Uint8Array(64 * 1024)], 'cancel-me-1.png', { type: 'image/png' }))
+      dt.items.add(new File([new Uint8Array(64 * 1024)], 'cancel-me-2.png', { type: 'image/png' }))
+      return dt
+    })
+    await pp.dispatchEvent('.pf-skin-root.flex', 'drop', { dataTransfer: dtHandle })
+    const itemCancel = pp.locator('button[title="取消"], button[title="Cancel"]').first()
+    let foundCancel = true
+    await itemCancel.waitFor({ state: 'visible', timeout: 6000 }).catch(() => { foundCancel = false })
+    if (!foundCancel) {
+      const bodyText = await pp.evaluate(() => document.body.innerText.slice(-500))
+      check(false, 'Upload queue per-item cancel button appears after drop', bodyText)
+    } else {
+      await itemCancel.click()
+      await pp.waitForTimeout(500)
+      const leftCancelButtons = await pp.locator('button[title="取消"], button[title="Cancel"]').count()
+      check(leftCancelButtons === 1, 'Upload queue per-item cancel X removes cancelled item while other upload continues', 'remaining item cancel buttons=' + leftCancelButtons)
+    }
+    await pp.unroute('**/api/v1/images**')
+    await pCtx.close()
+  } catch (e) {
+    check(false, 'Phase 5 default skin polish checks threw unexpectedly', e.message)
+  }
 
   // Reset active skin to default for cleanliness
   await setActiveSkin('default')

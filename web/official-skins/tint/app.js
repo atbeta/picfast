@@ -2,6 +2,16 @@
   'use strict';
 
   var pf = window.PicFastKit;
+
+  function fmtBytes(b) {
+    if (!b || b <= 0) return '0 B';
+    var kb = 1024, mb = kb * 1024, gb = mb * 1024;
+    if (b < kb) return Math.round(b) + ' B';
+    if (b < mb) return (b / kb).toFixed(1) + ' KB';
+    if (b < gb) return (b / mb).toFixed(1) + ' MB';
+    var g = (b / gb).toFixed(b >= 10 * gb ? 0 : 1).replace(/\.0$/, '');
+    return g + ' GB';
+  }
   if (!pf) {
     document.getElementById('app').textContent = 'PicFastKit missing';
     return;
@@ -110,9 +120,10 @@
         else el.setAttribute(k, attrs[k]);
       });
     }
-    (children || []).forEach(function (c) {
-      if (c == null) return;
-      el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    var list = children == null ? [] : (Array.isArray(children) ? children : [children]);
+    list.forEach(function (c) {
+      if (c == null || c === false) return;
+      el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
     });
     return el;
   }
@@ -209,7 +220,7 @@
     ];
     if (pf.boot && pf.boot.guest_capacity_bytes) {
       leftChildren.push(h('p', { class: 'lead', style: 'font-size:12px;margin-top:20px' }, [
-        (pf.boot.guest_capacity_bytes / 1024 / 1024).toFixed(0) + ' MB max',
+        fmtBytes(pf.boot.guest_capacity_bytes),
       ]));
     }
 

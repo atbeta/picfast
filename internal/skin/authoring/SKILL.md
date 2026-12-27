@@ -162,7 +162,7 @@ All methods use same-origin cookie auth and localStorage `token`/`refresh_token`
   - `pf.images.list({ page?, page_size?, album_id?, keyword?, extension?, tag_ids?: number[]|string, date_from?, date_to? })` -> `{ items, total, page, size, total_pages }`. Each item has top-level `url`, `thumbnail_url` (may be `''` for svg/ico), `links`, `id`, `key`, `origin_name`, `size_bytes`, `extension`, `width`, `height`, `permission`, `album_id`, `created_at`.
   - `pf.images.get(key)` -> `GET /images/{key}` (`ImageResponse`: has `links.url` and `links.thumbnail_url`, **NO top-level `url` field**). Private image of another user returns 404.
   - `pf.images.publicGet(key)` -> `GET /public/images/{key}` (works logged-out for public images; use as fallback on public detail pages: `pf.images.get(key).catch(() => pf.images.publicGet(key))`).
-  - `pf.images.update(key, { permission?, album_id? })` -> `PATCH /images/{key}` (`permission`: 1 public / 0 private). Backend ignores null fields: pass numeric `album_id` to assign an album; omit fields you don't want changed.
+  - `pf.images.update(key, { permission?, album_id? })` -> `PATCH /images/{key}` (`permission`: 1 public / 0 private). Omitted `album_id` keeps the current album; explicit `album_id: null` removes the image from its album (decrements album image_num); numeric `album_id` assigns/moves the image and must be an album owned by the current user (otherwise HTTP 400).
   - `pf.images.remove(key)` -> `DELETE /images/{key}` (owner only).
   - `pf.images.batchRemove(keys: string[])` -> `POST /images/batch-delete` with `{ keys }` (1..200 keys max).
   - `pf.albums.list({ page?, page_size? }?)` -> paginated `{ items, total, page, size, total_pages }`, item `{ id, name, intro, image_num, created_at }`.

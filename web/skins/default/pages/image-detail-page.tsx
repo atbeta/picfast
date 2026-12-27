@@ -19,7 +19,7 @@ export function ImageDetailPage() {
 
   const { data: img, isLoading, isError } = useQuery({
     queryKey: ['skin-public-image', key],
-    queryFn: () => kit.api<SkinImage>(`/public/images/${encodeURIComponent(key)}`),
+    queryFn: () => kit.images.publicGet(key) as unknown as Promise<SkinImage>,
     retry: false,
   })
 
@@ -87,6 +87,15 @@ export function ImageDetailPage() {
                 {copied ? <Check className="mr-1.5 size-4" /> : <Copy className="mr-1.5 size-4" />}
                 {t('skin.copyLink')}
               </Button>
+
+              <a
+                href={imageURL(img)}
+                target="_blank"
+                rel="noreferrer"
+                className="block text-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+              >
+                {t('skin.openOriginal')} ↗
+              </a>
 
               {img.exif_data && (
                 <details className="rounded-lg border border-border/50 bg-muted/20 p-3 text-xs">
