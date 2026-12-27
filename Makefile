@@ -46,8 +46,10 @@ check-generated: generate
 	git diff --exit-code -- internal/sqlc
 	go run ./scripts/gen-skin-contract -check
 
+SQLC_VERSION ?= v1.31.1
+
 $(SQLC):
-	go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
+	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
 ## Database
 
