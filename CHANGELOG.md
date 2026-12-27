@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.29.1](https://github.com/atbeta/picfast/compare/v0.29.0...v0.29.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **skins:** polish footer alignment, detail parity, and skin chrome ([8349319](https://github.com/atbeta/picfast/commit/83493193733e6858e653babdf1e1e4f567af7f40))
+* **skins:** restore site footer and unify default tab widths ([73af108](https://github.com/atbeta/picfast/commit/73af1082eba091d1dae247ed4c5d8aa403070f7c))
+
 ## [0.29.0](https://github.com/atbeta/picfast/compare/v0.28.0...v0.29.0) (2026-12-27)
 
 
