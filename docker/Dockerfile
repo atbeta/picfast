@@ -1,9 +1,12 @@
+# syntax=docker/dockerfile:1
+
 # ---- Stage 1: Build Frontend ----
 FROM node:24-slim AS frontend-builder
 
 WORKDIR /web
 COPY web/package.json web/pnpm-lock.yaml* ./
-RUN npm install -g pnpm@10.33.0 && pnpm install --frozen-lockfile
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    npm install -g pnpm@10.33.0 && pnpm install --frozen-lockfile
 
 COPY web/ .
 RUN pnpm build && mv dist /web-dist
@@ -19,13 +22,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY . .
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_TIME=unknown
-RUN go build -ldflags="-s -w -X github.com/atbeta/picfast/internal/version.Version=${VERSION} -X github.com/atbeta/picfast/internal/version.Commit=${COMMIT} -X github.com/atbeta/picfast/internal/version.BuildTime=${BUILD_TIME}" -o /picfast ./cmd/picfast
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -ldflags="-s -w -X github.com/atbeta/picfast/internal/version.Version=${VERSION} -X github.com/atbeta/picfast/internal/version.Commit=${COMMIT} -X github.com/atbeta/picfast/internal/version.BuildTime=${BUILD_TIME}" -o /picfast ./cmd/picfast
 
 # ---- Stage 3: Runtime ----
 FROM debian:12-slim

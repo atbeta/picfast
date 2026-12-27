@@ -1,0 +1,84 @@
+name: Publish Docker Image (internal registry)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (defaults to short sha)"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v[0-9]*"
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: 100.64.0.26:5000
+  IMAGE: 100.64.0.26:5000/app/picfast
+
+jobs:
+  build:
+    runs-on: docker
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="dev-$(date -u +%Y%m%d)-$(git rev-parse --short HEAD)"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Login to internal registry
+        env:
+          ZOT_USERNAME: ${{ secrets.ZOT_USERNAME }}
+          ZOT_PASSWORD: ${{ secrets.ZOT_PASSWORD }}
+        run: printf '%s' "$ZOT_PASSWORD" | docker login "$REGISTRY" -u "$ZOT_USERNAME" --password-stdin
+
+      - name: Build and push full image (amd64)
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          COMMIT: ${{ steps.meta.outputs.commit }}
+          BUILD_TIME: ${{ steps.meta.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          DOCKER_BUILDKIT=1 docker buildx build --provenance=false \
+            -f docker/Dockerfile \
+            --build-arg VERSION="$TAG" \
+            --build-arg COMMIT="$COMMIT" \
+            --build-arg BUILD_TIME="$BUILD_TIME" \
+            -t "$IMAGE:$TAG" \
+            -t "$IMAGE:latest" \
+            --output "type=image,name=$IMAGE:$TAG,oci-mediatypes=true,push=true" \
+            .
+
+      - name: Build and push slim image (amd64)
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          COMMIT: ${{ steps.meta.outputs.commit }}
+          BUILD_TIME: ${{ steps.meta.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          DOCKER_BUILDKIT=1 docker buildx build --provenance=false \
+            -f docker/Dockerfile.slim \
+            --build-arg VERSION="$TAG" \
+            --build-arg COMMIT="$COMMIT" \
+            --build-arg BUILD_TIME="$BUILD_TIME" \
+            -t "$IMAGE:$TAG-slim" \
+            -t "$IMAGE:slim" \
+            --output "type=image,name=$IMAGE:$TAG-slim,oci-mediatypes=true,push=true" \
+            .
