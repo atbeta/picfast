@@ -1027,4 +1027,10 @@
   }
 
   renderCurrentRoute();
+  function renderSiteFooter() {
+    if (pf && typeof pf.renderFooter === 'function') pf.renderFooter(document.getElementById('siteFooter'));
+  }
+
+  renderSiteFooter();
+  pf.onLocaleChange(renderSiteFooter);
 })();

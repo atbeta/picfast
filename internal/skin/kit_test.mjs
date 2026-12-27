@@ -61,6 +61,36 @@ function createEnv(bootOverrides = {}) {
     },
   }
 
+  function makeNode(tag) {
+    const node = {
+      tagName: String(tag || '').toUpperCase(),
+      children: [],
+      style: {},
+      attributes: {},
+      className: '',
+      _text: '',
+      value: '',
+      parentNode: null,
+      classList: {
+        _s: new Set(),
+        add(...cs) { cs.forEach((c) => this._s.add(c)) },
+        remove(...cs) { cs.forEach((c) => this._s.delete(c)) },
+        toggle(c, on) { if (on === undefined) on = !this._s.has(c); if (on) this._s.add(c); else this._s.delete(c) },
+        contains(c) { return this._s.has(c) },
+      },
+      appendChild(c) { this.children.push(c); c.parentNode = this; return c },
+      removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c },
+      setAttribute(k, v) { this.attributes[k] = String(v) },
+      select() {},
+    }
+    Object.defineProperty(node, 'firstChild', { get() { return this.children[0] || null } })
+    Object.defineProperty(node, 'textContent', {
+      get() { return this._text + this.children.map((c) => c.textContent).join('') },
+      set(v) { this._text = String(v); this.children = [] },
+    })
+    return node
+  }
+
   const sandbox = {
     window: windowObj,
     document: {
@@ -72,7 +102,8 @@ function createEnv(bootOverrides = {}) {
           contains(c) { return this._s.has(c) },
         },
       },
-      createElement: () => ({ style: {}, select: () => {}, setAttribute: () => {} }),
+      createElement: (tag) => makeNode(tag),
+      createTextNode: (text) => { const n = makeNode('#text'); n.textContent = text; return n },
       body: { appendChild: () => {}, removeChild: () => {} },
       querySelector: () => null,
       head: { appendChild: () => {} },
@@ -100,6 +131,7 @@ function createEnv(bootOverrides = {}) {
     },
   }
   windowObj.window = windowObj
+  windowObj.document = sandbox.document
   vm.runInNewContext(kitSrc, vm.createContext(sandbox), { filename: 'v1.js' })
   return {
     kit: windowObj.PicFastKit,
@@ -244,6 +276,59 @@ async function run() {
     xhr.complete(200, { status: true, data: { key: 'g', links: { url: 'https://img/g.png' } } })
     await h.done
     assert.equal(h.items[0].status, 'done')
+  }
+
+  // 5. renderFooter: safe DOM text, link scheme guard, powered-by toggle & version fetch
+  {
+    const env = createEnv({
+      footer_text_1: 'Team Docs',
+      footer_link_1: 'https://example.com/docs',
+      footer_text_2: '<img src=x onerror=alert(1)>',
+      footer_link_2: 'javascript:alert(1)',
+      site_description: 'Configured Site Description',
+      show_powered_by: true,
+    })
+    env.setFetchHandler(async (url) => {
+      if (url === '/api/v1/version') return { status: 200, body: { status: true, data: { version: '9.9.9-e2e', github_url: 'https://github.com/example/picfast' } } }
+      throw new Error('unexpected fetch in footer test: ' + url)
+    })
+    const pf = env.kit
+    assert.equal(pf.renderFooter(null), null, 'null container safely ignored')
+    const host = makeHost()
+    pf.renderFooter(host)
+    const links = findAll(host, (n) => n.tagName === 'A' && (n.className || '').includes('pf-kit-footer-link'))
+    assert.equal(links.length, 1, 'one valid link rendered; javascript: scheme link rejected')
+    assert.equal(links[0].textContent, 'Team Docs')
+    assert.ok((links[0].href || links[0].attributes.href || '').indexOf('example.com/docs') >= 0)
+    const imgs = findAll(host, (n) => n.tagName === 'IMG')
+    assert.equal(imgs.length, 0, 'footer text never parsed as HTML (no IMG nodes)')
+    assert.ok(host.textContent.includes('<img src=x onerror=alert(1)>'), 'raw text kept verbatim as textContent')
+    assert.equal(findAll(host, (n) => n.className === 'pf-kit-footer-desc').length, 1)
+    await tick()
+    assert.ok(host.textContent.includes('9.9.9-e2e'), 'version filled asynchronously from /api/v1/version')
+    assert.ok(findAll(host, (n) => n.className === 'pf-powered-by-link')[0].href.includes('github.com/example/picfast'))
+
+    const env2 = createEnv({ footer_text_2: 'Plain Footer Note', show_powered_by: false })
+    const host2 = makeHost()
+    env2.kit.renderFooter(host2, { showDescription: false })
+    assert.equal(findAll(host2, (n) => n.className === 'pf-powered-by').length, 0, 'show_powered_by=false hides Powered by')
+    assert.equal(findAll(host2, (n) => n.className === 'pf-kit-footer-desc').length, 0, 'showDescription=false hides description')
+    assert.ok(host2.textContent.includes('Plain Footer Note'))
+  }
+
+  function makeHost() {
+    const env = createEnv()
+    return env.win.document.createElement('div')
+  }
+
+  function findAll(root, pred) {
+    const out = []
+    function walk(n) {
+      if (pred(n)) out.push(n)
+      for (const c of (n.children || [])) walk(c)
+    }
+    walk(root)
+    return out
   }
 
   console.log('kit_test.mjs: all assertions passed')

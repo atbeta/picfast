@@ -179,6 +179,7 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
 - `pf.link(image, format?)`：`image` 可以是带 `links` 的上传/列表对象，或直接是 URL 字符串。`format` 支持 `'url' | 'markdown' | 'html' | 'bbcode'`，或自定义模板字符串（如 `'![]({url}) <!-- {name} -->'`）。不传 `format` 时默认使用上次复制格式（`localStorage['pf_copy_format']`）或 `'url'`。
 - `pf.copy(image, format?)`：复制到剪贴板并记住该格式。
 - `pf.copyText(text)`：复制任意文本（如批量拼接链接）。
+- `pf.renderFooter(container, { showDescription? }?)`：把后台配置的站点页脚安全渲染到容器里（全部用 `textContent` 写入，不拼 HTML）：两组页脚文案/链接（仅放行 http/https/mailto/根相对路径，`javascript:` 等危险协议自动降级为纯文本）、可选 `site_description`（传 `showDescription: false` 关闭），以及 `show_powered_by` 为 `true` 时的 `Powered by PicFast <版本号>`（内部请求公开接口 `/api/v1/version` 获取版本号与 `github_url`）。建议每款皮肤都在底部放一个容器调用它，保证站点的页脚配置在所有皮肤下都能展示。默认皮肤和官方四套包已全部接入；官方 React 页面（`/settings`、`/admin`、`/login` 等）也会挂载原有的 `SiteFooter` 组件。
 
 ### 亮暗与多语言
 - `pf.theme()`：当前实际生效的 `'light' | 'dark'`（皮肤 CSS 用 `html.dark` 选择器适配暗色）。

@@ -97,10 +97,12 @@ export function AlbumsPage() {
 
   return (
     <SkinShell>
-      <div className="space-y-7">
-        <div>
-          <h1 className="pf-serif-display text-3xl font-semibold tracking-tight">{t('skin.albumsPage')}</h1>
-          <p className="mt-2 text-xs text-muted-foreground">{t('skin.albumsPageHint')}</p>
+      <div className="space-y-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">{t('skin.albumsPage')}</h1>
+            <p className="mt-1 text-xs text-muted-foreground">{t('skin.albumsPageHint')}</p>
+          </div>
         </div>
 
         <form onSubmit={(e) => void createAlbum(e)} className="pf-skin-mat flex flex-col gap-2.5 rounded-2xl p-4 sm:flex-row sm:items-center">

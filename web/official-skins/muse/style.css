@@ -511,3 +511,6 @@ body {
   }
   .muse-main { padding: 18px 18px 72px; }
 }
+
+.site-footer { max-width: 1480px; margin: 0 auto; padding: 0 56px 36px; color: var(--muted); }
+@media (max-width: 860px) { .site-footer { padding: 0 20px 32px; } }

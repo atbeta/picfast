@@ -71,6 +71,7 @@
     { "name": "link", "signature": "pf.link(imageOrUrl, format?) -> string", "description": "Format link: url|markdown|html|bbcode or template containing {url} and {name}. Uses image.links if present, falls back to image.url and top-level thumbnail fields." },
     { "name": "copy", "signature": "pf.copy(imageOrUrl, format?) -> Promise<void>", "description": "Copy pf.link(...) to clipboard and remember non-template format." },
     { "name": "copyText", "signature": "pf.copyText(text) -> Promise<void>", "description": "Copy arbitrary text to clipboard (with fallback)." },
+    { "name": "renderFooter", "signature": "pf.renderFooter(container, { showDescription? }?) -> HTMLElement|null", "description": "Render site footer into container from boot fields (footer_text_1/2 + safe links, site_description unless showDescription=false, and Powered by with /api/v1/version when show_powered_by !== false). Safe for untrusted text and URLs; call again on pf.onLocaleChange if desired." },
     { "name": "theme", "signature": "pf.theme() -> 'light'|'dark'", "description": "Resolved theme." },
     { "name": "themePreference", "signature": "pf.themePreference() -> 'light'|'dark'|'system'", "description": "Stored preference (localStorage 'theme') or boot.mode." },
     { "name": "setTheme", "signature": "pf.setTheme(mode) -> void", "description": "Persist 'light'|'dark'|'system' and toggle <html class=\"dark\">." },

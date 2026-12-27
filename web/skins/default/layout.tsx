@@ -19,8 +19,10 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
   const menuRef = useRef<HTMLDivElement>(null)
+  const siteFooterRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => kit.onThemeChange((resolved) => setResolvedTheme(resolved)), [kit])
+  useEffect(() => { kit.renderFooter(siteFooterRef.current) }, [kit])
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -224,17 +226,8 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-7 sm:px-8 sm:py-10">{children}</main>
 
-      <footer className="mx-auto w-full max-w-[1440px] px-4 pb-8 pt-4 text-xs text-muted-foreground/80 sm:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/30 pt-5">
-          <span>{boot.site_description || appName}</span>
-          {boot.footer_text_1 && (
-            boot.footer_link_1 ? (
-              <a href={boot.footer_link_1} className="hover:underline" target="_blank" rel="noreferrer">{boot.footer_text_1}</a>
-            ) : (
-              <span>{boot.footer_text_1}</span>
-            )
-          )}
-        </div>
+      <footer className="mx-auto w-full max-w-[1440px] px-4 pb-8 pt-2 text-xs text-muted-foreground sm:px-8">
+        <div ref={siteFooterRef} className="border-t border-border/30 pt-4" />
       </footer>
 
       {dragActive && canDropUpload && (

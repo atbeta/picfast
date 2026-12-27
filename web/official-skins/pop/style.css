@@ -599,3 +599,6 @@ html.dark .fmt-chip.active { background: var(--lilac); }
   border: 2.5px solid var(--line); border-radius: 999px; padding: 6px 13px; background: var(--card);
 }
 .acc-login { background: var(--yellow); }
+
+.site-footer { max-width: 1320px; margin: 0 auto; padding: 0 32px 36px; color: var(--muted); }
+@media (max-width: 720px) { .site-footer { padding: 0 16px 28px; } }

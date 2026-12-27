@@ -798,6 +798,90 @@ async function main() {
     await setActiveSkin('default')
   }
 
+  // --- Phase 8: Site footer config display & default 4-tab alignment ---
+  {
+    await adminApi('PUT', '/admin/settings', {
+      site_description: 'E2E 站点描述 Slogan',
+      footer_text_1: '团队文档',
+      footer_link_1: 'https://example.com/docs',
+      footer_text_2: '纯文本版权行',
+      show_powered_by: true,
+    })
+
+    for (const w of [1440, 390]) {
+      await setActiveSkin('default')
+      const alCtx = await browser.newContext({ viewport: { width: w, height: 900 }, storageState: memberStorageState, isMobile: w < 500, hasTouch: w < 500 })
+      const ap2 = await alCtx.newPage()
+      const metrics = []
+      for (const route of ['/gallery', '/upload', '/albums', '/tags']) {
+        await ap2.goto(BASE + route, { waitUntil: 'networkidle' })
+        await ap2.evaluate(() => window.scrollTo(0, 0))
+        metrics.push(await ap2.evaluate(() => {
+          const main = document.querySelector('main').getBoundingClientRect()
+          const h1 = document.querySelector('main h1').getBoundingClientRect()
+          return { mainLeft: Math.round(main.left), mainW: Math.round(main.width), h1Left: Math.round(h1.left), h1Top: Math.round(h1.top) }
+        }))
+      }
+      const aligned = metrics.every((m) =>
+        Math.abs(m.mainLeft - metrics[0].mainLeft) <= 1 &&
+        Math.abs(m.mainW - metrics[0].mainW) <= 1 &&
+        Math.abs(m.h1Left - metrics[0].h1Left) <= 1 &&
+        Math.abs(m.h1Top - metrics[0].h1Top) <= 1
+      )
+      check(aligned, `Default 4 tab pages share identical content width and h1 position at ${w}px`, JSON.stringify(metrics))
+      await alCtx.close()
+    }
+
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+      await setActiveSkin(sid)
+      const fCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, storageState: memberStorageState })
+      const fp = await fCtx.newPage()
+      await fp.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+      await fp.locator('.pf-kit-footer').first().waitFor({ state: 'attached', timeout: 8000 })
+      await fp.waitForTimeout(400)
+      const fInfo = await fp.evaluate(() => {
+        const el = document.querySelector('.pf-kit-footer')
+        return { text: el ? el.textContent : '', links: el ? Array.from(el.querySelectorAll('a')).map((a) => a.href) : [] }
+      })
+      check(fInfo.text.includes('团队文档') && fInfo.text.includes('纯文本版权行') && fInfo.text.includes('Powered by') && fInfo.links.some((h) => h.includes('example.com/docs')), `[${sid}] Site footer text, links and Powered by rendered on skin`)
+      if (sid === 'lumen') {
+        const overlap = await fp.evaluate(() => {
+          window.scrollTo(0, document.body.scrollHeight)
+          const f = document.querySelector('.pf-kit-footer').getBoundingClientRect()
+          const sb = document.querySelector('.l-statusbar').getBoundingClientRect()
+          return f.bottom - sb.top
+        })
+        check(overlap <= 1, 'Lumen site footer not covered by fixed bottom statusbar', 'overlapPx=' + overlap)
+      }
+      if (sid === 'default') check(fInfo.text.includes('E2E 站点描述 Slogan'), 'Default skin footer includes site_description')
+      await fCtx.close()
+    }
+
+    await adminApi('PUT', '/admin/settings', { show_powered_by: false })
+    await setActiveSkin('pop')
+    const offCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, storageState: memberStorageState })
+    const op = await offCtx.newPage()
+    await op.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
+    await op.waitForTimeout(400)
+    const popFootText = await op.evaluate(() => { const el = document.querySelector('.pf-kit-footer'); return el ? el.textContent : '' })
+    check(popFootText.includes('团队文档') && !popFootText.includes('Powered by'), 'show_powered_by=false hides Powered by on skin while keeping footer text')
+    await op.goto(BASE + '/settings/account', { waitUntil: 'networkidle' })
+    await op.waitForTimeout(600)
+    const settingsFooterText = await op.evaluate(() => Array.from(document.querySelectorAll('footer')).map((f) => f.textContent).join('\n'))
+    check(settingsFooterText.includes('团队文档') && settingsFooterText.includes('纯文本版权行') && !settingsFooterText.includes('Powered by'), 'Official settings shell renders SiteFooter links and respects show_powered_by toggle')
+    await offCtx.close()
+
+    const guestCtx = await browser.newContext({ viewport: { width: 1360, height: 900 } })
+    const gp = await guestCtx.newPage()
+    await gp.goto(BASE + '/login', { waitUntil: 'networkidle' })
+    await gp.waitForTimeout(500)
+    const loginFootText = await gp.evaluate(() => Array.from(document.querySelectorAll('footer')).map((f) => f.textContent).join('\n'))
+    check(loginFootText.includes('团队文档'), 'Official login page displays site footer again')
+    await guestCtx.close()
+    await adminApi('PUT', '/admin/settings', { show_powered_by: true })
+    await setActiveSkin('default')
+  }
+
   await browser.close()
 
   console.log(`\n=== SUMMARY: ${results.length} checks, ${failures.length} failed ===`)

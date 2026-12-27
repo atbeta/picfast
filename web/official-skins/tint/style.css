@@ -517,3 +517,6 @@ select.input-line option {
   .topbar-right { margin-left: auto; }
   .container { padding: 24px 16px 72px; }
 }
+
+.site-footer { max-width: 1320px; margin: 0 auto; padding: 0 32px 40px; color: var(--muted); }
+@media (max-width: 720px) { .site-footer { padding: 0 16px 32px; } }

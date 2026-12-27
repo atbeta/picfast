@@ -1125,4 +1125,10 @@
   pf.session().then(function (u) { state.user = u; updateChrome(); });
   updateChrome();
   dispatchRoute();
+  function renderSiteFooter() {
+    if (pf && typeof pf.renderFooter === 'function') pf.renderFooter(document.getElementById('siteFooter'));
+  }
+
+  renderSiteFooter();
+  pf.onLocaleChange(renderSiteFooter);
 })();

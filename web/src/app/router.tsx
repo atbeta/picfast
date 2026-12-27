@@ -221,6 +221,7 @@ export function AppRouter() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>
+      {config && <SiteFooter config={config} />}
     </div>
   )
 }

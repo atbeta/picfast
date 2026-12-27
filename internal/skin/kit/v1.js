@@ -441,6 +441,119 @@
     };
   }
 
+  var footerVersionPromise = null;
+
+  function loadFooterVersion() {
+    if (footerVersionPromise) return footerVersionPromise;
+    footerVersionPromise = fetch(API_BASE + '/version', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (b) { return (b && b.data) || {}; })
+      .catch(function () { return {}; });
+    return footerVersionPromise;
+  }
+
+  function safeFooterHref(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    var s = raw.trim();
+    if (!s) return null;
+    if (s.charAt(0) === '/') return s;
+    if (/^https?:\/\//i.test(s) || /^mailto:/i.test(s)) return s;
+    return null;
+  }
+
+  function footerEl(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  // Renders admin-configured site footer fields safely with textContent only.
+  function renderFooter(container, options) {
+    if (!container) return null;
+    options = options || {};
+    while (container.firstChild) container.removeChild(container.firstChild);
+    if (container.classList && container.classList.add) container.classList.add('pf-kit-footer-host');
+
+    var wrap = footerEl('div', 'pf-kit-footer');
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.alignItems = 'center';
+    wrap.style.gap = '6px';
+    wrap.style.width = '100%';
+    wrap.style.textAlign = 'center';
+    wrap.style.fontSize = '12px';
+    wrap.style.lineHeight = '1.6';
+
+    var items = [
+      { text: BOOT.footer_text_1, link: BOOT.footer_link_1 },
+      { text: BOOT.footer_text_2, link: BOOT.footer_link_2 },
+    ];
+    var linksRow = footerEl('div', 'pf-kit-footer-links');
+    linksRow.style.display = 'flex';
+    linksRow.style.flexWrap = 'wrap';
+    linksRow.style.alignItems = 'center';
+    linksRow.style.justifyContent = 'center';
+    linksRow.style.gap = '16px';
+    var linkCount = 0;
+    items.forEach(function (it) {
+      if (!it.text || !String(it.text).trim()) return;
+      linkCount++;
+      var href = safeFooterHref(it.link);
+      if (href) {
+        var a = footerEl('a', 'pf-kit-footer-link', it.text);
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        a.style.color = 'inherit';
+        a.style.textDecoration = 'none';
+        a.style.opacity = '0.92';
+        linksRow.appendChild(a);
+      } else {
+        linksRow.appendChild(footerEl('span', 'pf-kit-footer-text', it.text));
+      }
+    });
+    if (linkCount > 0) wrap.appendChild(linksRow);
+
+    var showDesc = options.showDescription !== false;
+    var desc = BOOT.site_description ? String(BOOT.site_description).trim() : '';
+    var showPowered = BOOT.show_powered_by !== false;
+    if ((showDesc && desc) || showPowered) {
+      var metaRow = footerEl('div', 'pf-kit-footer-meta');
+      metaRow.style.display = 'flex';
+      metaRow.style.flexWrap = 'wrap';
+      metaRow.style.alignItems = 'center';
+      metaRow.style.justifyContent = 'center';
+      metaRow.style.gap = '14px';
+      metaRow.style.opacity = '0.86';
+      if (showDesc && desc) {
+        metaRow.appendChild(footerEl('span', 'pf-kit-footer-desc', desc));
+      }
+      if (showPowered) {
+        var powered = footerEl('span', 'pf-powered-by');
+        if (document.createTextNode) powered.appendChild(document.createTextNode('Powered by '));
+        else powered.textContent = 'Powered by ';
+        var gh = footerEl('a', 'pf-powered-by-link', 'PicFast');
+        gh.href = 'https://github.com/atbeta/picfast';
+        gh.target = '_blank';
+        gh.rel = 'noreferrer';
+        gh.style.color = 'inherit';
+        powered.appendChild(gh);
+        var verSpan = footerEl('span', 'pf-powered-by-version', '');
+        powered.appendChild(verSpan);
+        metaRow.appendChild(powered);
+        loadFooterVersion().then(function (info) {
+          if (!info) return;
+          if (info.github_url && safeFooterHref(info.github_url)) gh.href = safeFooterHref(info.github_url);
+          if (info.version) verSpan.textContent = ' ' + info.version;
+        });
+      }
+      wrap.appendChild(metaRow);
+    }
+    container.appendChild(wrap);
+    return container;
+  }
+
   var images = {
     list: function (params) {
       var p = Object.assign({}, params || {});
@@ -513,6 +626,7 @@
     link: link,
     copy: copy,
     copyText: copyToClipboard,
+    renderFooter: renderFooter,
     images: images,
     albums: albums,
     tags: tags,

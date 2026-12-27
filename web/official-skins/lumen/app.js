@@ -1291,4 +1291,10 @@
   else if (route === 'tags') renderTagsLumen();
   else if (route === 'upload') renderUploadLumen();
   else renderHome();
+  function renderSiteFooter() {
+    if (pf && typeof pf.renderFooter === 'function') pf.renderFooter(document.getElementById('siteFooter'));
+  }
+
+  renderSiteFooter();
+  pf.onLocaleChange(renderSiteFooter);
 })();

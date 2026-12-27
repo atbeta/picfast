@@ -120,6 +120,7 @@ export interface PicFastKit {
   link: (image: unknown, format?: string) => string
   copy: (image: unknown, format?: string) => Promise<void>
   copyText: (text: string) => Promise<void>
+  renderFooter: (container: HTMLElement | null, options?: { showDescription?: boolean }) => HTMLElement | null
   images: {
     list: (params?: {
       page?: number
