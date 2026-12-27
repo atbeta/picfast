@@ -281,7 +281,7 @@ export function GalleryPage() {
                       src={imageThumb(img)}
                       alt={img.origin_name}
                       loading="lazy"
-                      className="size-full rounded-md bg-background object-cover"
+                      className="pf-frame-zoom size-full rounded-md bg-background object-cover"
                     />
                     <button
                       type="button"

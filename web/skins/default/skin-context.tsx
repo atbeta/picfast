@@ -42,11 +42,14 @@ export function formatBytes(bytes: number): string {
 
 export function formatTTL(ttl?: string, permanentText = '长期保存'): string {
   if (!ttl || ttl === '0' || ttl === '0s') return permanentText
+  let zh = true
+  try {
+    zh = (localStorage.getItem('language') || navigator.language || 'zh').toLowerCase().indexOf('zh') === 0
+  } catch { /* ignore */ }
   const m = /^(\d+)h/.exec(ttl)
   if (m) {
     const hours = Number(m[1])
-    if (hours % 720 === 0) return `${hours / 720} months`
-    if (hours % 24 === 0) return `${hours / 24} days`
+    if (hours % 24 === 0) return zh ? `${hours / 24} 天` : `${hours / 24} days`
     return `${hours}h`
   }
   return ttl

@@ -6,6 +6,7 @@ author: PicFast
 min_skin_api: 1
 max_skin_api: 1
 entry: index.html
+preview: preview.jpg
 routes:
   - home
   - gallery

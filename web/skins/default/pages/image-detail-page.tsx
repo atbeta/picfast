@@ -44,7 +44,7 @@ export function ImageDetailPage() {
             </div>
             <div className="pf-skin-mat h-fit rounded-2xl p-5 space-y-5">
               <div>
-                <h1 className="text-base font-semibold break-all">{img.origin_name}</h1>
+                <h1 className="pf-serif-display text-lg font-semibold break-all">{img.origin_name}</h1>
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   {img.width}×{img.height} · {formatBytes(img.size_bytes)}
                 </p>

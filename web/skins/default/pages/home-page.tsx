@@ -187,7 +187,7 @@ export function HomePage() {
         {items.length === 0 && (
           <>
             <div className="mb-10 text-center">
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t('skin.guestHeroTitle')}</h1>
+              <h1 className="pf-serif-display text-3xl font-semibold tracking-tight sm:text-5xl">{t('skin.guestHeroTitle')}</h1>
               <p className="mt-3 text-sm text-muted-foreground sm:text-base">{t('skin.guestHeroSubtitle')}</p>
               {(boot.guest_upload_notice_title || boot.guest_upload_notice_subtitle) && (
                 <div className="mt-4 text-xs text-muted-foreground/80">

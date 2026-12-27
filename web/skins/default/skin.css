@@ -1,5 +1,11 @@
 .pf-skin-root {
   --pf-ambient: transparent;
+  --background: oklch(0.968 0.006 85);
+  --card: oklch(0.99 0.004 85);
+  --muted: oklch(0.94 0.008 85);
+  --muted-foreground: oklch(0.5 0.012 75);
+  --border: oklch(0.89 0.008 80);
+  --input: oklch(0.88 0.008 80);
   min-height: 100dvh;
   background-color: var(--background);
   color: var(--foreground);
@@ -7,6 +13,28 @@
     radial-gradient(ellipse 80% 50% at 50% -10%, var(--pf-ambient), transparent 70%);
   background-attachment: fixed;
   transition: background-color 0.35s ease;
+}
+
+.dark .pf-skin-root {
+  --background: oklch(0.155 0.004 70);
+  --card: oklch(0.195 0.005 70);
+  --muted: oklch(0.24 0.006 70);
+  --muted-foreground: oklch(0.68 0.01 75);
+  --border: oklch(0.28 0.006 70);
+  --input: oklch(0.3 0.006 70);
+}
+
+.pf-serif-display {
+  font-family: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+  letter-spacing: -0.015em;
+}
+
+.pf-frame-zoom {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .pf-frame-zoom {
+  transform: scale(1.035);
 }
 
 .pf-skin-mat {
