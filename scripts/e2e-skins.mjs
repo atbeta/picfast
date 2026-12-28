@@ -147,6 +147,7 @@ async function main() {
       guest.waitForURL((u) => u.pathname !== '/setup', { timeout: 15000 }),
       guest.click('button[type="submit"]'),
     ])
+    await guest.waitForLoadState('networkidle')
     check(true, 'Setup form submitted and left /setup -> ' + guest.url())
   } else {
     console.log('Setup already completed; continuing with login. Landed at', guest.url())
@@ -161,7 +162,8 @@ async function main() {
     await guest.fill('#password', ADMIN.password)
     await guest.click('button[type="submit"]')
     await guest.waitForFunction(() => !!localStorage.getItem('token'), null, { timeout: 15000 })
-    await guest.waitForTimeout(500)
+    await guest.waitForURL((u) => u.pathname !== '/login', { timeout: 15000 })
+    await guest.waitForLoadState('networkidle')
   }
   const cookiesAfterSetup = await guestCtx.cookies(BASE)
   const hasTokenCookie = cookiesAfterSetup.some((c) => c.name === 'picfast_token')
@@ -277,6 +279,7 @@ async function main() {
   await member.fill('#password', ADMIN.password)
   await member.click('button[type="submit"]')
   await member.waitForFunction(() => window.location.pathname === '/gallery', null, { timeout: 15000 })
+  await member.waitForLoadState('networkidle')
   const memberLoginToken = await member.evaluate(() => localStorage.getItem('token'))
   check(!!memberLoginToken, 'Member logged in via UI once for shared context (no login rate-limit)')
 
@@ -349,6 +352,22 @@ async function main() {
         const galImgs = await member.evaluate(() => Array.from(document.querySelectorAll('img')).filter((im) => im.naturalWidth > 0).length)
         check(galImgs >= 3, `[${s.id}] gallery actually loaded >=3 image thumbnails (loaded=${galImgs})`)
         await member.screenshot({ path: path.join(OUT, `gallery-${s.id}.png`), fullPage: false })
+        if (s.id === 'tint') {
+          await member.route('**/t/**', async (route) => {
+            await new Promise((r) => setTimeout(r, 1000))
+            try { await route.continue() } catch { /* navigation cancelled */ }
+          })
+          await member.goto(BASE + '/gallery', { waitUntil: 'domcontentloaded' })
+          await member.waitForSelector('.wall-card img', { timeout: 10000 })
+          const thumbLayout = await member.evaluate(() => Array.from(document.querySelectorAll('.wall-card img')).map((im) => {
+            const r = im.getBoundingClientRect()
+            return { complete: im.complete, width: Number(im.getAttribute('width')), height: Number(im.getAttribute('height')), renderedRatio: r.height > 0 ? r.width / r.height : 0 }
+          }))
+          const ratioReserved = thumbLayout.length >= 3 && thumbLayout.some((m) => !m.complete) && thumbLayout.every((m) => m.width > 0 && m.height > 0 && Math.abs(m.renderedRatio - m.width / m.height) < 0.02)
+          check(ratioReserved, '[tint] lazy gallery thumbnails reserve their intrinsic aspect ratio before loading', JSON.stringify(thumbLayout))
+          await member.waitForLoadState('networkidle')
+          await member.unroute('**/t/**')
+        }
       }
       if (route === 'image') {
         const detailLoaded = await member.evaluate(() => Array.from(document.querySelectorAll('img')).some((im) => im.naturalWidth > 100 && im.complete))
@@ -1017,7 +1036,7 @@ async function main() {
       })
     }
 
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'aurora']) {
       await setActiveSkin(sid)
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: memberStorageState })
       await ctx.addInitScript(() => localStorage.setItem('language', 'en-US'))
@@ -1036,8 +1055,8 @@ async function main() {
       check(galImgs.count > 0 && galImgs.loaded === galImgs.count && galImgs.nonRoot.length === 0, `[${sid}] gallery thumbnails load and use root-relative src even when base_url points to a wrong host`, JSON.stringify(galImgs))
 
       if (publicKey) {
-        await p.goto(BASE + '/images/' + publicKey, { waitUntil: 'networkidle' })
-        await p.waitForTimeout(600)
+        await p.goto(BASE + '/images/' + publicKey, { waitUntil: 'domcontentloaded' })
+        await p.waitForFunction(() => Array.from(document.querySelectorAll('main img')).some((i) => i.getBoundingClientRect().width > 120 && i.complete && i.naturalWidth > 100), null, { timeout: 30000 })
         const detImg = await p.evaluate(() => {
           const imgs = Array.from(document.querySelectorAll('main img')).filter((i) => i.getBoundingClientRect().width > 120)
           return { count: imgs.length, ok: imgs.some((i) => i.complete && i.naturalWidth > 100 && /^(\/|blob:)/.test(i.getAttribute('src') || '')) }

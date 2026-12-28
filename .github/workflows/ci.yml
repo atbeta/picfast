@@ -96,6 +96,98 @@ jobs:
         working-directory: web
         run: pnpm build
 
+  skins-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: picfast
+          POSTGRES_PASSWORD: picfast
+          POSTGRES_DB: picfast
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U picfast -d picfast"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend and official skins
+        working-directory: web
+        run: pnpm build
+
+      - name: Build pure-Go server
+        run: CGO_ENABLED=0 go build -tags novips -o /tmp/picfast-e2e-server ./cmd/picfast
+
+      - name: Install Chromium
+        run: |
+          npm install --prefix /tmp/picfast-e2e playwright-core@1.66.1
+          node /tmp/picfast-e2e/node_modules/playwright-core/cli.js install --with-deps chromium
+
+      - name: Start PicFast
+        env:
+          PICFAST_DATABASE_URL: postgres://picfast:picfast@127.0.0.1:5432/picfast?sslmode=disable
+          PICFAST_JWT_SECRET: e2e-only-secret
+          PICFAST_SERVER_PORT: 18080
+          PICFAST_SERVER_BASE_URL: http://127.0.0.1:18080
+          PICFAST_SERVER_WEB_DIR: ${{ github.workspace }}/web/dist
+          PICFAST_SERVER_SKINS_DIR: /tmp/picfast-e2e-data/skins
+          PICFAST_STORAGE_LOCAL_ROOT: /tmp/picfast-e2e-data/uploads
+          PICFAST_STORAGE_THUMBNAIL_DIR: /tmp/picfast-e2e-data/thumbnails
+          PICFAST_APP_ALLOW_GUEST_UPLOAD: "true"
+          PICFAST_APP_ALLOW_REGISTRATION: "true"
+          PICFAST_APP_REQUIRE_EMAIL_VERIFICATION: "false"
+        run: |
+          /tmp/picfast-e2e-server > /tmp/picfast-e2e-server.log 2>&1 &
+          for i in {1..60}; do
+            if curl -fsS http://127.0.0.1:18080/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/picfast-e2e-server.log
+          exit 1
+
+      - name: Run skin browser regression
+        env:
+          BASE_URL: http://127.0.0.1:18080
+          PLAYWRIGHT_CORE_DIR: /tmp/picfast-e2e/node_modules/playwright-core
+          E2E_SHOTS_DIR: /tmp/picfast-e2e-shots
+        run: node scripts/e2e-skins.mjs
+
+      - name: Upload skin regression diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: picfast-skins-e2e-${{ github.sha }}
+          path: |
+            /tmp/picfast-e2e-shots/
+            /tmp/picfast-e2e-server.log
+
   vscode:
     runs-on: ubuntu-latest
     steps:
