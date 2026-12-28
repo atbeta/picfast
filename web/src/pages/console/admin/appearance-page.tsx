@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Upload, Check, ExternalLink, Trash2, RotateCcw, Palette, AlertTriangle, ChevronDown } from 'lucide-react'
+import { Upload, Check, ExternalLink, Trash2, RotateCcw, Palette, AlertTriangle, ChevronDown, RefreshCw, X } from 'lucide-react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadingState } from '@/components/page-states'
 import { extractErrorMessage } from '@/lib/error-handler'
 import { getAdminSettings, updateAdminSettings } from '@/lib/admin-api'
-import { listSkins, activateSkin, installSkinZip, installOfficialSkin, deleteSkin, type SkinInfo, type OfficialSkinPackage } from '@/lib/skin-api'
+import { listSkins, activateSkin, installSkinZip, installOfficialSkin, installRemoteSkin, refreshSkinRegistry, deleteSkin, type SkinInfo, type OfficialSkinPackage, type RegistrySkinPackage } from '@/lib/skin-api'
 import type { ThemeMode } from '@/lib/theme-config'
 
 export function AdminAppearancePage() {
@@ -26,6 +26,10 @@ export function AdminAppearancePage() {
   const [accent, setAccent] = useState('')
   const [ambient, setAmbient] = useState<boolean | null>(null)
   const [savingTheme, setSavingTheme] = useState(false)
+  const [registryQuery, setRegistryQuery] = useState('')
+  const [registryStyle, setRegistryStyle] = useState('all')
+  const [selectedRegistry, setSelectedRegistry] = useState<RegistrySkinPackage | null>(null)
+  const [refreshingRegistry, setRefreshingRegistry] = useState(false)
 
   const { data: skinsData, isLoading: skinsLoading } = useQuery({
     queryKey: ['admin-skins'],
@@ -105,6 +109,51 @@ export function AdminAppearancePage() {
       setInstallingOfficialId(null)
     }
   }
+
+  const handleInstallRemote = async (id: string) => {
+    setInstallingOfficialId(id)
+    try {
+      await installRemoteSkin(id)
+      toast.success(t('skin.registryInstallSuccess'))
+      await invalidateTheme()
+    } catch (err) {
+      toast.error(extractErrorMessage(err, t('skin.registryInstallFailed')))
+    } finally {
+      setInstallingOfficialId(null)
+    }
+  }
+
+  const handleRefreshRegistry = async () => {
+    setRefreshingRegistry(true)
+    try {
+      await refreshSkinRegistry()
+      toast.success(t('skin.registryRefreshSuccess'))
+      await invalidateTheme()
+    } catch (err) {
+      toast.error(extractErrorMessage(err, t('skin.registryRefreshFailed')))
+    } finally {
+      setRefreshingRegistry(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!selectedRegistry) return
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedRegistry(null)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [selectedRegistry])
+
+  const registry = skinsData?.registry
+  const registryHome = registry?.source.replace(/\/registry\.json.*$/, '/') || 'https://themes.picfast.dev/'
+  const registryStyles = ['all', ...new Set((registry?.items ?? []).map((item) => item.style))]
+  const filteredRegistry = (registry?.items ?? []).filter((item) => {
+    if (registryStyle !== 'all' && item.style !== registryStyle) return false
+    const query = registryQuery.trim().toLowerCase()
+    if (!query) return true
+    return [item.name, item.tagline, item.description, ...item.tags].join(' ').toLowerCase().includes(query)
+  })
 
   const handleSaveTheme = async () => {
     setSavingTheme(true)
@@ -295,6 +344,80 @@ export function AdminAppearancePage() {
         </div>
       </section>
 
+      <section className="rounded-2xl border border-border/50 bg-card p-5 shadow-sm space-y-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">{t('skin.registrySection')}</h2>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">{t('skin.registryDesc')}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={refreshingRegistry} onClick={() => void handleRefreshRegistry()}>
+              <RefreshCw className={`mr-1.5 size-3.5 ${refreshingRegistry ? 'animate-spin' : ''}`} />
+              {t('skin.registryRefresh')}
+            </Button>
+            <a href={registryHome} target="_blank" rel="noreferrer" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+              <ExternalLink className="mr-1 size-3" />
+              {t('skin.registryThemeSite')}
+            </a>
+          </div>
+        </div>
+
+        {registry?.error && (
+          <p className="flex items-start gap-2 rounded-lg bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+            {registry.stale ? t('skin.registryOffline') : t('skin.registryUnavailable')} {registry.error}
+          </p>
+        )}
+
+        <div className="grid gap-3 lg:grid-cols-[minmax(220px,0.65fr)_minmax(0,1.35fr)]">
+          <input
+            value={registryQuery}
+            onChange={(event) => setRegistryQuery(event.target.value)}
+            placeholder={t('skin.registrySearch')}
+            className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {registryStyles.map((style) => (
+              <button
+                key={style}
+                type="button"
+                onClick={() => setRegistryStyle(style)}
+                className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${registryStyle === style ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-muted-foreground hover:text-foreground'}`}
+              >
+                {style === 'all' ? t('skin.registryAllStyles') : style}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          {filteredRegistry.map((item) => (
+            <article key={item.id} className="overflow-hidden rounded-xl border border-border/60 bg-background/60">
+              <button type="button" className="block w-full text-left" onClick={() => setSelectedRegistry(item)}>
+                {item.preview_url && <img src={item.preview_url} alt={item.name} loading="lazy" className="aspect-[8/5] w-full border-b border-border/50 object-cover object-top" />}
+                <div className="space-y-2 p-4">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span className="font-semibold uppercase tracking-wide text-primary">{item.style}</span>
+                    <span>v{item.version}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold">{item.name}</h3>
+                    {item.installed && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{t('skin.installedBadge')}</span>}
+                  </div>
+                  <p className="text-xs text-muted-foreground">{item.tagline}</p>
+                </div>
+              </button>
+              <div className="flex flex-wrap gap-2 px-4 pb-4">
+                <Button size="sm" variant={item.update_available ? 'default' : 'outline'} disabled={installingOfficialId === item.id || !item.compatible} onClick={() => void handleInstallRemote(item.id)}>
+                  {installingOfficialId === item.id ? t('skin.installing') : item.update_available ? t('skin.updateTo', { version: item.version }) : item.installed ? t('skin.reinstall') : t('skin.registryInstall')}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setSelectedRegistry(item)}>{t('skin.detailsToggle')}</Button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {skinsData && (skinsData.official?.length ?? 0) > 0 && (
         <section className="rounded-2xl border border-border/50 bg-card p-5 shadow-sm space-y-5 sm:p-6">
           <div>
@@ -426,6 +549,51 @@ export function AdminAppearancePage() {
           </Button>
         </div>
       </section>
+
+      {selectedRegistry && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/40" role="presentation" onClick={() => setSelectedRegistry(null)}>
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedRegistry.name}
+            className="h-full w-full max-w-lg overflow-y-auto border-l border-border bg-card p-5 shadow-2xl sm:p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">{selectedRegistry.style}</p>
+                <h2 className="mt-1 text-2xl font-bold tracking-tight">{selectedRegistry.name}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{selectedRegistry.tagline}</p>
+              </div>
+              <Button variant="ghost" size="icon" aria-label={t('skin.registryClose')} onClick={() => setSelectedRegistry(null)}>
+                <X className="size-4" />
+              </Button>
+            </div>
+            {selectedRegistry.preview_url && <img src={selectedRegistry.preview_url} alt={selectedRegistry.name} className="aspect-[8/5] w-full rounded-xl border border-border/60 object-cover object-top" />}
+            <p className="mt-4 text-sm leading-6 text-muted-foreground">{selectedRegistry.description}</p>
+            <dl className="mt-5 space-y-3 rounded-xl border border-border/60 bg-muted/20 p-4 text-xs">
+              <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Version</dt><dd>{selectedRegistry.version}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Skin API</dt><dd>{selectedRegistry.min_skin_api}–{selectedRegistry.max_skin_api}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t('skin.routesLabel')}</dt><dd className="text-right">{selectedRegistry.routes.map((r) => routeLabels[r] || r).join(' · ')}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t('skin.capabilitiesLabel')}</dt><dd className="text-right">{(selectedRegistry.capabilities ?? []).map((c) => capLabels[c] || c).join(' · ')}</dd></div>
+              <div className="flex items-start justify-between gap-4"><dt className="text-muted-foreground">{t('skin.registryPackageHash')}</dt><dd className="break-all text-right font-mono text-[10px]">{selectedRegistry.sha256}</dd></div>
+            </dl>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Button disabled={installingOfficialId === selectedRegistry.id || !selectedRegistry.compatible} onClick={() => void handleInstallRemote(selectedRegistry.id)}>
+                {installingOfficialId === selectedRegistry.id ? t('skin.installing') : selectedRegistry.update_available ? t('skin.updateTo', { version: selectedRegistry.version }) : selectedRegistry.installed ? t('skin.reinstall') : t('skin.registryInstall')}
+              </Button>
+              <a href={selectedRegistry.detail_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline' })}>
+                <ExternalLink className="mr-1.5 size-3.5" />
+                {t('skin.registryThemeSite')}
+              </a>
+              <a href={selectedRegistry.source_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline' })}>
+                <ExternalLink className="mr-1.5 size-3.5" />
+                {t('skin.registrySource')}
+              </a>
+            </div>
+          </aside>
+        </div>
+      )}
 
       <ConfirmDialog
         open={!!deleteTarget}

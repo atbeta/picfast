@@ -1788,6 +1788,44 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/skins/install-remote:
+    post:
+      tags: [admin]
+      summary: Install a skin from the remote theme registry after SHA256 verification
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: string
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Incompatible skin or invalid registry package
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          description: Registry or download unavailable
+
+  /admin/skins/registry/refresh:
+    post:
+      tags: [admin]
+      summary: Refresh the remote theme registry cache
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Updated registry or stale cached registry
+        "502":
+          description: Registry unavailable with no cached data
+
   /official-skins/{filename}:
     get:
       tags: [admin]

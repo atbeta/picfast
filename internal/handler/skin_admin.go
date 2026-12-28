@@ -1,23 +1,38 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/atbeta/picfast/internal/skin"
 	"github.com/go-chi/chi/v5"
 )
 
 type SkinAdminHandler struct {
-	runtime  *SkinRuntime
-	settings *AdminSettingHandler
+	runtime     *SkinRuntime
+	settings    *AdminSettingHandler
+	registry    *skin.RegistryClient
+	registryErr string
+	registryURL string
 }
 
 func NewSkinAdminHandler(rt *SkinRuntime, settings *AdminSettingHandler) *SkinAdminHandler {
-	return &SkinAdminHandler{runtime: rt, settings: settings}
+	rawURL := os.Getenv("PICFAST_THEME_REGISTRY_URL")
+	var hosts []string
+	if raw := os.Getenv("PICFAST_THEME_REGISTRY_HOSTS"); raw != "" {
+		hosts = strings.Split(raw, ",")
+	}
+	registry, err := skin.NewRegistryClient(rawURL, hosts)
+	h := &SkinAdminHandler{runtime: rt, settings: settings, registry: registry, registryURL: rawURL}
+	if err != nil {
+		h.registryErr = err.Error()
+	}
+	return h
 }
 
 func (h *SkinAdminHandler) activeSkin() string {
@@ -30,16 +45,75 @@ func (h *SkinAdminHandler) activeSkin() string {
 	return id
 }
 
+func (h *SkinAdminHandler) registryPayload() map[string]any {
+	source := h.registryURL
+	if source == "" {
+		source = skin.DefaultRegistryURL
+	}
+	payload := map[string]any{
+		"available": false,
+		"source":    source,
+		"items":     []map[string]any{},
+	}
+	if h.registryErr != "" {
+		payload["error"] = h.registryErr
+		return payload
+	}
+	doc, stale, err := h.registry.Get(context.Background())
+	if err != nil {
+		payload["error"] = err.Error()
+	}
+	if doc == nil {
+		return payload
+	}
+	payload["available"] = true
+	payload["stale"] = stale
+	items := make([]map[string]any, 0, len(doc.Skins))
+	for _, item := range doc.Skins {
+		compatible := item.MinSkinAPI <= skin.CurrentAPIVersion && item.MaxSkinAPI >= skin.CurrentAPIVersion
+		entry := map[string]any{
+			"id": item.ID, "name": item.Name, "description": item.Description,
+			"version": item.Version, "min_skin_api": item.MinSkinAPI, "max_skin_api": item.MaxSkinAPI,
+			"routes": item.Routes, "capabilities": item.Capabilities, "preview_url": item.PreviewURL,
+			"download_url": item.DownloadURL, "manifest_url": item.ManifestURL, "detail_url": item.DetailURL,
+			"source_url": item.SourceURL, "sha256": item.SHA256, "style": item.Style, "tagline": item.Tagline,
+			"featured": item.Featured, "tags": item.Tags, "compatible": compatible,
+			"installed": false, "update_available": false,
+		}
+		if !compatible {
+			entry["incompatible_reason"] = "requires a different skin API version"
+		}
+		if installed := h.runtime.loadManifest(item.ID); installed != nil {
+			entry["installed"] = true
+			entry["installed_version"] = installed.Version
+			entry["update_available"] = installed.Version != item.Version
+		}
+		items = append(items, entry)
+	}
+	payload["items"] = items
+	return payload
+}
+
 func (h *SkinAdminHandler) listPayload() map[string]any {
 	return map[string]any{
 		"items":       h.runtime.ListSkins(),
 		"official":    h.runtime.OfficialPackages(),
+		"registry":    h.registryPayload(),
 		"active_skin": h.activeSkin(),
 		"skin_api":    skin.CurrentAPIVersion,
 	}
 }
 
 func (h *SkinAdminHandler) List(w http.ResponseWriter, r *http.Request) {
+	Success(w, h.listPayload())
+}
+
+func (h *SkinAdminHandler) RefreshRegistry(w http.ResponseWriter, r *http.Request) {
+	doc, _, err := h.registry.Refresh(r.Context())
+	if doc == nil && err != nil {
+		Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	Success(w, h.listPayload())
 }
 
@@ -63,6 +137,55 @@ func (h *SkinAdminHandler) InstallOfficial(w http.ResponseWriter, r *http.Reques
 	}
 	writeAuditLog(h.settings.queries, r, "admin.skin.install_official", "skin", m.ID, m.Name, map[string]any{
 		"version": m.Version,
+	})
+	Success(w, h.listPayload())
+}
+
+func (h *SkinAdminHandler) InstallRemote(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !skin.IDPattern.MatchString(req.ID) || req.ID == skin.DefaultSkinID {
+		Fail(w, http.StatusBadRequest, "invalid registry skin id")
+		return
+	}
+	if h.registryErr != "" {
+		Fail(w, http.StatusBadGateway, h.registryErr)
+		return
+	}
+	doc, _, err := h.registry.Get(r.Context())
+	if err != nil && doc == nil {
+		Fail(w, http.StatusBadGateway, "theme registry unavailable: "+err.Error())
+		return
+	}
+	var selected *skin.RegistryItem
+	for i := range doc.Skins {
+		if doc.Skins[i].ID == req.ID {
+			selected = &doc.Skins[i]
+			break
+		}
+	}
+	if selected == nil {
+		Fail(w, http.StatusNotFound, "registry skin not found")
+		return
+	}
+	if selected.MinSkinAPI > skin.CurrentAPIVersion || selected.MaxSkinAPI < skin.CurrentAPIVersion {
+		Fail(w, http.StatusBadRequest, "registry skin requires a different skin API version")
+		return
+	}
+	zipPath, err := h.registry.Download(r.Context(), *selected)
+	if err != nil {
+		Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer func() { _ = os.Remove(zipPath) }()
+	m, err := skin.InstallZip(zipPath, h.runtime.skinsDir)
+	if err != nil {
+		Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeAuditLog(h.settings.queries, r, "admin.skin.install_remote", "skin", m.ID, m.Name, map[string]any{
+		"version": m.Version, "registry": h.registry.SourceURL(), "sha256": selected.SHA256,
 	})
 	Success(w, h.listPayload())
 }

@@ -148,8 +148,13 @@ jobs:
           npm install --prefix /tmp/picfast-e2e playwright-core@1.66.1
           node /tmp/picfast-e2e/node_modules/playwright-core/cli.js install --with-deps chromium
 
+      - name: Start theme registry fixture
+        run: node scripts/theme-registry-fixture.mjs &
+
       - name: Start PicFast
         env:
+          PICFAST_THEME_REGISTRY_URL: http://127.0.0.1:18090/registry.json
+          PICFAST_THEME_REGISTRY_HOSTS: 127.0.0.1
           PICFAST_DATABASE_URL: postgres://picfast:picfast@127.0.0.1:5432/picfast?sslmode=disable
           PICFAST_JWT_SECRET: e2e-only-secret
           PICFAST_SERVER_PORT: 18080

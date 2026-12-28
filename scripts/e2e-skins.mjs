@@ -254,6 +254,27 @@ async function main() {
   await firstCardDetails.locator('summary').click()
   const capText = await guest.locator('body').innerText()
   check(capText.includes('匿名上传') || capText.includes('Guest upload'), 'Appearance details expose routes and capabilities on demand')
+  const registryInitial = await adminApi('GET', '/admin/skins')
+  check(registryInitial.data.registry && registryInitial.data.registry.available && registryInitial.data.registry.items.length === 8, 'Remote theme registry lists all curated packages')
+  const bureauArticle = guest.locator('article', { hasText: '商务 Bureau' }).first()
+  const [remoteInstallResp] = await Promise.all([
+    guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/install-remote') && r.request().method() === 'POST'),
+    bureauArticle.locator('div.px-4.pb-4 button', { hasText: /^重新安装$|^安装$|^Reinstall$|^Install$/ }).first().click(),
+  ])
+  check(remoteInstallResp.status() === 200, 'Remote registry package installs after SHA256 verification (HTTP ' + remoteInstallResp.status() + ')')
+  await bureauArticle.locator('button', { hasText: /查看详情|View details/ }).first().click()
+  check(await guest.locator('[role="dialog"]').isVisible(), 'Registry detail drawer opens with package metadata')
+  const drawerText = await guest.locator('[role="dialog"]').innerText()
+  check(drawerText.includes('SHA256') && drawerText.includes('1.0.1'), 'Registry drawer exposes version and package hash')
+  await guest.locator('button[aria-label="关闭详情"], button[aria-label="Close details"]').click()
+  await guest.fill('input[placeholder*="搜索主题"], input[placeholder*="Search themes"]', 'Bureau')
+  check(await guest.locator('article').count() === 1, 'Registry search filters remote cards by text')
+  await guest.fill('input[placeholder*="搜索主题"], input[placeholder*="Search themes"]', '')
+  const [refreshResp] = await Promise.all([
+    guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/registry/refresh') && r.request().method() === 'POST'),
+    guest.locator('button', { hasText: /刷新目录|Refresh catalog/ }).click(),
+  ])
+  check(refreshResp.status() === 200, 'Registry refresh returns updated catalog')
   await guest.screenshot({ path: path.join(OUT, '00-admin-appearance.png'), fullPage: true })
 
   // Upload third-party aurora zip through admin UI file input
