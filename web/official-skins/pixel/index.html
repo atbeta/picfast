@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>像素 Pixel</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="pixel-bg-blobs" aria-hidden="true">
+      <span class="blob b1"></span>
+      <span class="blob b2"></span>
+      <span class="blob b3"></span>
+    </div>
+    <header class="pixel-top">
+      <a href="/" class="pixel-brand" id="brand">PicFast</a>
+      <nav class="pixel-nav" id="nav"></nav>
+      <div class="pixel-tools">
+        <button type="button" class="tool-pill" id="langBtn">中</button>
+        <button type="button" class="tool-pill" id="themeBtn">◐</button>
+        <div class="acc-wrap" id="accountWrap"></div>
+      </div>
+    </header>
+    <main id="app" class="pixel-main">
+      <div class="pixel-loading">Loading…</div>
+    </main>
+    <footer class="site-footer" id="siteFooter"></footer>
+    <div id="modalRoot"></div>
+    <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
+    <div id="toastRoot" class="toast-root"></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>

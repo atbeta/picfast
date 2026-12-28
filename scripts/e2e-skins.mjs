@@ -206,7 +206,7 @@ async function main() {
   check(appearanceRes.status() === 200 && appearanceRes.headers()['x-picfast-skin'] === undefined, 'Admin /admin/appearance served by official shell (no X-PicFast-Skin)')
 
   // Quick install all 4 official skins through UI buttons
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const btns = guest.locator('button', { hasText: /快速安装|Quick install/ })
     const n = await btns.count()
     if (n === 0) break
@@ -219,7 +219,7 @@ async function main() {
   }
   const listAfterOfficial = await adminApi('GET', '/admin/skins')
   const installedIds = listAfterOfficial.data.items.map((s) => s.id)
-  check(['pop', 'muse', 'lumen', 'tint'].every((id) => installedIds.includes(id)), 'All 4 official packages quick-installed via UI buttons', installedIds.join(','))
+  check(['pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel'].every((id) => installedIds.includes(id)), 'All 6 official packages quick-installed via UI buttons', installedIds.join(','))
 
   const capText = await guest.locator('body').innerText()
   check(capText.includes('匿名上传') || capText.includes('Guest upload'), 'Appearance cards render capability badges')
@@ -267,6 +267,8 @@ async function main() {
     { id: 'muse', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
     { id: 'lumen', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
     { id: 'tint', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
+    { id: 'editorial', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
+    { id: 'pixel', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
     { id: 'aurora', routes: ['home', 'gallery', 'upload', 'albums', 'tags', 'image'] },
   ]
   const guestHttp = await pwRequest.newContext({ baseURL: BASE })
@@ -367,6 +369,25 @@ async function main() {
           check(ratioReserved, '[tint] lazy gallery thumbnails reserve their intrinsic aspect ratio before loading', JSON.stringify(thumbLayout))
           await member.waitForLoadState('networkidle')
           await member.unroute('**/t/**')
+        }
+        if (s.id === 'editorial') {
+          const cover = await member.evaluate(() => {
+            const img = document.querySelector('.plate.editorial-lead img')
+            return { present: !!img, loaded: !!(img && img.complete && img.naturalWidth > 0), dark: document.documentElement.classList.contains('dark') }
+          })
+          check(cover.present && cover.loaded && !cover.dark, '[editorial] gallery opens with a light magazine cover story', JSON.stringify(cover))
+        }
+        if (s.id === 'pixel') {
+          await member.waitForFunction(() => document.querySelectorAll('.pixel-thumbnail[data-pixel-ready="1"]').length >= 3, null, { timeout: 10000 })
+          const pixelated = await member.evaluate(() => Array.from(document.querySelectorAll('.pixel-thumbnail')).filter((im) => (im.getAttribute('src') || '').startsWith('data:image/png')).length)
+          check(pixelated >= 3, '[pixel] gallery renders low-resolution pixel thumbnails', 'pixelated=' + pixelated)
+          const firstPixel = member.locator('.pixel-thumbnail').first()
+          await firstPixel.focus()
+          const focusedSrc = await firstPixel.getAttribute('src')
+          check(/^(\/|blob:)/.test(focusedSrc || ''), '[pixel] keyboard focus restores the original same-origin thumbnail', focusedSrc || '')
+          await firstPixel.blur()
+          const blurredSrc = await firstPixel.getAttribute('src')
+          check((blurredSrc || '').startsWith('data:image/png'), '[pixel] leaving focus restores the pixel thumbnail')
         }
       }
       if (route === 'image') {
@@ -702,7 +723,7 @@ async function main() {
   {
     const acCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, storageState: memberStorageState })
     const ap = await acCtx.newPage()
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel']) {
       await setActiveSkin(sid)
       await ap.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
       const trig = ap.locator('[data-testid="account-trigger"]').first()
@@ -772,7 +793,7 @@ async function main() {
       storageState: memberStorageState,
     })
     const mp = await mobileCtx.newPage()
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel']) {
       await setActiveSkin(sid)
       await mp.goto(BASE + '/gallery', { waitUntil: 'networkidle' })
       await mp.waitForTimeout(500)
@@ -851,7 +872,7 @@ async function main() {
       await alCtx.close()
     }
 
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel']) {
       await setActiveSkin(sid)
       const fCtx = await browser.newContext({ viewport: { width: 1360, height: 900 }, storageState: memberStorageState })
       const fp = await fCtx.newPage()
@@ -947,7 +968,7 @@ async function main() {
       await ctx.close()
     }
 
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel']) {
       await setActiveSkin(sid)
       const { ctx, p } = await memberPageAt(1440, 900, 'en-US')
       await p.goto(BASE + '/upload', { waitUntil: 'networkidle' })
@@ -1036,7 +1057,7 @@ async function main() {
       })
     }
 
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'aurora']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'aurora']) {
       await setActiveSkin(sid)
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: memberStorageState })
       await ctx.addInitScript(() => localStorage.setItem('language', 'en-US'))
@@ -1067,7 +1088,7 @@ async function main() {
     }
 
     // Login flash: cold session hint with slow /users/me must render skeleton (no login link), warm navigation must render trigger immediately
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel']) {
       await setActiveSkin(sid)
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: memberStorageState })
       const p = await ctx.newPage()
@@ -1092,7 +1113,7 @@ async function main() {
         }
         const scan = () => {
           const trig = document.querySelector('[data-testid="account-trigger"]')
-          const loginA = Array.from(document.querySelectorAll('header a[href="/login"], .topbar a[href="/login"], .pop-tools a[href="/login"], .l-tools a[href="/login"], .muse-controls a[href="/login"]')).find((el) => el.getBoundingClientRect().width > 0)
+          const loginA = Array.from(document.querySelectorAll('header a[href="/login"], .topbar a[href="/login"], .pop-tools a[href="/login"], .l-tools a[href="/login"], .muse-controls a[href="/login"], .editorial-controls a[href="/login"], .pixel-tools a[href="/login"]')).find((el) => el.getBoundingClientRect().width > 0)
           push((trig ? 'trig' : 'no-trig') + '|login=' + (loginA ? 'visible' : 'hidden'))
         }
         document.addEventListener('DOMContentLoaded', () => {
@@ -1125,7 +1146,7 @@ async function main() {
       await p.goto(BASE + '/gallery', { waitUntil: 'domcontentloaded' })
       await p.waitForTimeout(350)
       const coldEarly = await p.evaluate(() => ({
-        loginVisible: Array.from(document.querySelectorAll('header a[href="/login"], .topbar a[href="/login"], .pop-tools a[href="/login"], .l-tools a[href="/login"], .muse-controls a[href="/login"]')).some((el) => el.getBoundingClientRect().width > 0),
+        loginVisible: Array.from(document.querySelectorAll('header a[href="/login"], .topbar a[href="/login"], .pop-tools a[href="/login"], .l-tools a[href="/login"], .muse-controls a[href="/login"], .editorial-controls a[href="/login"], .pixel-tools a[href="/login"]')).some((el) => el.getBoundingClientRect().width > 0),
         trigVisible: !!document.querySelector('[data-testid="account-trigger"]'),
       }))
       await p.locator('[data-testid="account-trigger"]').first().waitFor({ state: 'visible', timeout: 10000 })
@@ -1134,7 +1155,7 @@ async function main() {
     }
 
     // Dropdown stacking, viewport bounds, Escape close across all 5 skins
-    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel']) {
       await setActiveSkin(sid)
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: memberStorageState })
       await ctx.addInitScript(() => localStorage.setItem('language', 'en-US'))

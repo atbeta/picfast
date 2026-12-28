@@ -1,0 +1,18 @@
+id: pixel
+name: 像素 Pixel
+description: Arcade-inspired pixel art interface with low-resolution thumbnails that resolve into full detail on hover or keyboard focus.
+version: 1.0.0
+author: PicFast
+homepage: https://github.com/atbeta/picfast
+min_skin_api: 1
+max_skin_api: 1
+entry: index.html
+capabilities: [guest-upload, member-upload, library-write]
+routes:
+  - home
+  - gallery
+  - upload
+  - albums
+  - tags
+  - image
+preview: preview.jpg

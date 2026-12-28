@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>杂志 Editorial</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="editorial-rule" aria-hidden="true"></div>
+    <header class="editorial-header">
+      <a class="editorial-brand" href="/" id="brand">PICFAST</a>
+      <nav class="editorial-nav" id="nav"></nav>
+      <div class="editorial-controls">
+        <button type="button" class="text-btn" id="themeBtn">Day</button>
+        <span class="sep">·</span>
+        <button type="button" class="text-btn" id="langBtn">EN</button>
+        <div class="acc-wrap" id="accountWrap"></div>
+      </div>
+    </header>
+    <main id="app" class="editorial-main">
+      <div class="editorial-muted center-pad">Setting the edition…</div>
+    </main>
+    <footer class="site-footer" id="siteFooter"></footer>
+    <div id="viewerRoot"></div>
+    <div id="editorialToast" class="editorial-toast" hidden></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>

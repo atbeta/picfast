@@ -75,7 +75,7 @@ preview: preview.jpg   # 可选，必须是皮肤目录下的单个文件名（.
 ## 3. 安装、切换与救命开关
 
 - **常驻内置的只有 `default`**：`default`（纸与裱框，正统高级）随前端构建产物位于 `<webDir>/skins/default/`，永远存在、不可删除、不可被 zip 覆盖，是所有皮肤的最终回落兜底。除此之外**没有任何预置的其他皮肤**。
-- **官方可选皮肤包（下载或快速安装）**：官方另外维护的精选皮肤（源码在 `web/official-skins/`，如 `pop` 气泡、`muse` 缪斯、`lumen` 观片台、`tint` 染色）在 `pnpm build` 时被打包成 zip 放在 `<webDir>/official-skins/<id>.zip`（预览图为 `<id>.jpg` 或 `<id>.svg`），作为**官方皮肤包**展示在后台“外观与皮肤”页的独立区域。站长可以直接**下载 zip**（`GET /official-skins/<id>.zip`），或点击**快速安装**（`POST /api/v1/admin/skins/install-official` 传 `{"id": "<id>"}`，服务端走与第三方 zip 完全相同的安装逻辑把 zip 安装进 `skins_dir`）。
+- **官方可选皮肤包（下载或快速安装）**：官方另外维护的精选皮肤（源码在 `web/official-skins/`，如 `pop` 气泡、`muse` 缪斯、`lumen` 观片台、`tint` 染色、`editorial` 杂志、`pixel` 像素）在 `pnpm build` 时被打包成 zip 放在 `<webDir>/official-skins/<id>.zip`（预览图为 `<id>.jpg` 或 `<id>.svg`），作为**官方皮肤包**展示在后台“外观与皮肤”页的独立区域。站长可以直接**下载 zip**（`GET /official-skins/<id>.zip`），或点击**快速安装**（`POST /api/v1/admin/skins/install-official` 传 `{"id": "<id>"}`，服务端走与第三方 zip 完全相同的安装逻辑把 zip 安装进 `skins_dir`）。
 - **后台 zip 安装**：站长进入 `/admin` → **外观与皮肤**（`/admin/appearance`）→ 选择 zip 上传。外观卡片可直接打开“预览首页”或“预览图库”新窗口（未启用皮肤通过 `?preview_skin=<id>` 预览，仅管理员有效）。
 - **服务器目录安装**：把皮肤文件夹放到 `skins_dir`（默认 `./data/skins`，环境变量 `PICFAST_SERVER_SKINS_DIR` 可改）下，刷新后台页面即可看到。
 - **预览未启用皮肤（支持跨页保持）**：管理员访问 `/?preview_skin=<id>`（或 `/gallery?preview_skin=<id>`）可以预览任意已安装皮肤而不影响访客。首次预览时服务端会写入一个 **30 分钟有效的 HttpOnly cookie（`pf_preview_skin`）**，之后点击皮肤内部的链接跳到 `/gallery`、`/images/...` 等页面仍保持预览；页面底部会出现浮条提示当前正在预览的皮肤，点击 **Exit preview**（或访问 `?preview_skin=`）即可清除预览 cookie 回到正式皮肤。非管理员即使手动伪造该 cookie 或参数也会被服务端忽略。预览页 `pf.boot.preview` 为 `true`。

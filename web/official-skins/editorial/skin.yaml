@@ -1,0 +1,18 @@
+id: editorial
+name: 杂志 Editorial
+description: Magazine-led visual publishing — editorial serif typography, cover-story layouts and a refined reading rhythm for image collections.
+version: 1.0.0
+author: PicFast
+homepage: https://github.com/atbeta/picfast
+min_skin_api: 1
+max_skin_api: 1
+entry: index.html
+capabilities: [guest-upload, member-upload, library-write]
+routes:
+  - home
+  - gallery
+  - upload
+  - albums
+  - tags
+  - image
+preview: preview.jpg
