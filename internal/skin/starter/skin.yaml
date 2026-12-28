@@ -1,7 +1,7 @@
 id: my-skin
 name: Starter Skin
 description: PicFast skin starter template (all 6 routes via skin-kit).
-version: 0.1.0
+version: 0.1.1
 author: You
 min_skin_api: 1
 max_skin_api: 1

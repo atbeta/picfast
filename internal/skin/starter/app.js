@@ -242,7 +242,7 @@
           clear(listBox);
           if (!res.items.length) listBox.appendChild(el('p', { class: 'muted', text: t('empty') }));
           res.items.forEach(function (img) {
-            var thumb = img.thumbnail_url || (img.links && img.links.thumbnail_url) || img.url;
+            var thumb = pf.thumbSrc(img);
             listBox.appendChild(el('div', { class: 'tile' },
               el('a', { href: '/images/' + encodeURIComponent(img.key) },
                 el('img', { src: thumb, alt: img.origin_name, loading: 'lazy' })
@@ -407,7 +407,8 @@
   function renderImage() {
     var key = decodeURIComponent(window.location.pathname.replace(/^\/images\//, '').replace(/\/$/, ''));
     pf.images.get(key).catch(function () { return pf.images.publicGet(key); }).then(function (img) {
-      var url = (img.links && img.links.url) || '';
+      var url = pf.imageSrc(img);
+      var shareUrl = pf.link(img, 'url');
       renderShell([el('div', { class: 'detail' },
         el('div', { class: 'card' }, el('img', { src: url, alt: img.origin_name })),
         el('div', { class: 'card' },
@@ -417,7 +418,7 @@
             el('button', { text: t('copy'), onclick: function () { pf.copy(img, 'url'); } }),
             el('button', { text: 'Markdown', onclick: function () { pf.copy(img, 'markdown'); } })
           ),
-          el('div', { class: 'row' }, el('a', { href: url, target: '_blank', rel: 'noreferrer', text: url }))
+          el('div', { class: 'row' }, el('a', { href: shareUrl, target: '_blank', rel: 'noreferrer', text: shareUrl }))
         )
       )]);
     }).catch(function (e) {
