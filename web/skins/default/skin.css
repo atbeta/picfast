@@ -19,7 +19,7 @@
   --background: oklch(0.155 0.004 70);
   --card: oklch(0.195 0.005 70);
   --muted: oklch(0.24 0.006 70);
-  --muted-foreground: oklch(0.68 0.01 75);
+  --muted-foreground: oklch(0.75 0.01 75);
   --border: oklch(0.28 0.006 70);
   --input: oklch(0.3 0.006 70);
 }

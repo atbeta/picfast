@@ -675,8 +675,7 @@ body { background: var(--paper); }
 
 .btn-bureau,
 .btn-bureau.pink { background: var(--pink); color: #fff; }
-html.dark .btn-bureau,
-html.dark .btn-bureau.pink { color: #102033; }
+html.dark .btn-bureau:not(.secondary):not(.mint) { color: #102033; }
 .btn-bureau.secondary { background: var(--card); color: var(--ink); }
 .btn-bureau.mint { background: var(--mint); color: var(--pink); }
 

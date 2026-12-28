@@ -120,6 +120,34 @@ function attachPageWatch(page, label) {
   }
 }
 
+async function contrastRatio(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel)
+    if (!el) return null
+    const rgb = (css) => {
+      const c = document.createElement('canvas'); c.width = c.height = 1
+      const x = c.getContext('2d'); x.fillStyle = css; x.fillRect(0, 0, 1, 1)
+      return Array.from(x.getImageData(0, 0, 1, 1).data)
+    }
+    const lum = (v) => {
+      const f = (x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }
+      return 0.2126 * f(v[0]) + 0.7152 * f(v[1]) + 0.0722 * f(v[2])
+    }
+    const flatten = (fg, bg) => fg[3] === 255 ? fg : fg.slice(0, 3).map((v, i) => Math.round(v * fg[3] / 255 + bg[i] * (1 - fg[3] / 255))).concat(255)
+    const bodyBg = rgb(getComputedStyle(document.body).backgroundColor)
+    let bg = bodyBg
+    let node = el
+    while (node) {
+      const b = rgb(getComputedStyle(node).backgroundColor)
+      if (b[3] > 0) { bg = flatten(b, bodyBg); break }
+      node = node.parentElement
+    }
+    const fg = flatten(rgb(getComputedStyle(el).color), bg)
+    const a = lum(fg), b = lum(bg)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  }, selector)
+}
+
 async function main() {
   // Build custom starter skin zip from internal/skin/starter via skin-tool packDir
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-e2e-skins-'))
@@ -408,6 +436,18 @@ async function main() {
           check(before.includes('grayscale(1)') && after.includes('grayscale(0)'), '[mono] gallery switches between monochrome and original color', JSON.stringify({ before, after }))
           await member.click('#colorBtn')
           await member.waitForFunction(() => !document.body.classList.contains('mono-color'), null, { timeout: 5000 })
+        }
+        const contrastTargets = {
+          default: ['.bg-primary', 'p[class*="text-muted-foreground/80"]'],
+          lumen: ['.l-btn.primary'],
+          pixel: ['.btn-pixel.pink'],
+          bureau: ['.btn-bureau.secondary'],
+        }[s.id]
+        if (contrastTargets) {
+          for (const selector of contrastTargets) {
+            const ratio = await contrastRatio(member, selector)
+            check(ratio !== null && ratio >= 4.5, `[${s.id}] ${selector} text contrast meets WCAG AA`, 'ratio=' + ratio)
+          }
         }
       }
       if (route === 'image') {

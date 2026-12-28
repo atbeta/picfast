@@ -282,7 +282,7 @@ button, input { font: inherit; }
 .btn-pixel:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--line); }
 
 .btn-pixel.secondary { background: var(--card); color: var(--ink); }
-.btn-pixel.pink { background: var(--pink); }
+.btn-pixel.pink { background: var(--pink); color: #000; }
 .btn-pixel.mint { background: var(--mint); }
 .btn-pixel.danger { background: #ffd1d1; color: #8a1420; }
 
@@ -382,7 +382,7 @@ html.dark .fmt-chip.active { background: var(--lilac); }
   margin-bottom: 24px;
 }
 
-.chip-color-0 { background: var(--pink); color: #1f1b38; }
+.chip-color-0 { background: var(--pink); color: #000; }
 .chip-color-1 { background: var(--sky); color: #1f1b38; }
 .chip-color-2 { background: var(--mint); color: #1f1b38; }
 .chip-color-3 { background: var(--yellow); color: #1f1b38; }
