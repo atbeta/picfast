@@ -110,7 +110,7 @@ func TestAuditStarterAndOfficialSkins(t *testing.T) {
 	if !r.OK {
 		t.Fatalf("starter template failed audit: %+v", r.Findings)
 	}
-	for _, id := range []string{"pop", "muse", "lumen", "tint", "editorial", "pixel"} {
+	for _, id := range []string{"pop", "muse", "lumen", "tint", "editorial", "pixel", "bureau", "mono"} {
 		dir := filepath.Join("..", "..", "web", "official-skins", id)
 		r := AuditDir(dir)
 		if !r.OK {
