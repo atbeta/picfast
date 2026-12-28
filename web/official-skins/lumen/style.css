@@ -293,7 +293,7 @@ html:not(.dark) .stage-corner-hud { background: rgba(255,255,255,0.88); }
   transition: border-color 0.15s, background 0.15s;
 }
 .l-btn:hover { border-color: var(--accent); }
-.l-btn.primary { background: var(--accent); color: #07142f; border-color: var(--accent); }
+.l-btn.primary { background: #2557e8; color: #fff; border-color: #2557e8; }
 
 .l-copy-row { display: flex; gap: 8px; margin-top: 14px; }
 .l-copy-row input {
@@ -323,7 +323,7 @@ html:not(.dark) .stage-corner-hud { background: rgba(255,255,255,0.88); }
   cursor: pointer;
 }
 .seg-bar button:last-child { border-right: none; }
-.seg-bar button.active { background: var(--accent); color: #07142f; }
+.seg-bar button.active { background: #2557e8; color: #fff; }
 
 /* Gallery */
 .g-toolbar {

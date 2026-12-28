@@ -3,7 +3,7 @@
   --background: oklch(0.968 0.006 85);
   --card: oklch(0.99 0.004 85);
   --muted: oklch(0.94 0.008 85);
-  --muted-foreground: oklch(0.5 0.012 75);
+  --muted-foreground: oklch(0.43 0.012 75);
   --border: oklch(0.89 0.008 80);
   --input: oklch(0.88 0.008 80);
   min-height: 100dvh;
