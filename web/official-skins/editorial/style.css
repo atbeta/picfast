@@ -6,7 +6,7 @@
   --gold: #a33a2b;
   --line: rgba(25, 24, 21, 0.16);
   --line-strong: rgba(25, 24, 21, 0.46);
-  --serif: "Iowan Old Style", "Baskerville", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+  --serif: "Inter", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", system-ui, sans-serif;
   color-scheme: light;
 }
 
@@ -130,7 +130,8 @@ body {
 
 .editorial-display {
   font-family: var(--serif);
-  font-weight: 400;
+  font-weight: 650;
+  letter-spacing: -0.05em;
   font-size: clamp(44px, 6.2vw, 86px);
   line-height: 1.08;
   letter-spacing: 0.01em;
@@ -211,7 +212,7 @@ body {
 
 .serif-title {
   font-family: var(--serif);
-  font-weight: 400;
+  font-weight: 600;
   font-size: 26px;
   line-height: 1.35;
   margin: 0 0 8px;
@@ -297,7 +298,8 @@ body {
 
 .masthead-title {
   font-family: var(--serif);
-  font-weight: 400;
+  font-weight: 650;
+  letter-spacing: -0.045em;
   font-size: clamp(34px, 4.4vw, 58px);
   margin: 0;
   line-height: 1.1;

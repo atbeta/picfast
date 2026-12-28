@@ -6,7 +6,7 @@
   --gold: #242424;
   --line: rgba(25, 24, 21, 0.16);
   --line-strong: rgba(25, 24, 21, 0.46);
-  --serif: "Iowan Old Style", "Baskerville", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+  --serif: "Inter", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", system-ui, sans-serif;
   color-scheme: light;
 }
 
@@ -130,7 +130,8 @@ body {
 
 .mono-display {
   font-family: var(--serif);
-  font-weight: 400;
+  font-weight: 300;
+  letter-spacing: -0.04em;
   font-size: clamp(44px, 6.2vw, 86px);
   line-height: 1.08;
   letter-spacing: 0.01em;
@@ -297,7 +298,8 @@ body {
 
 .masthead-title {
   font-family: var(--serif);
-  font-weight: 400;
+  font-weight: 300;
+  letter-spacing: -0.035em;
   font-size: clamp(34px, 4.4vw, 58px);
   margin: 0;
   line-height: 1.1;
@@ -701,4 +703,9 @@ body.mono-color .plate-frame img { filter: grayscale(0); }
   .mono-hero { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .plates-grid { grid-template-columns: minmax(0, 1fr); gap: 48px; }
   .mono-lead .plate-name { font-size: 18px; }
+}
+
+.plate-no {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.12em;
 }
