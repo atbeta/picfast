@@ -141,7 +141,7 @@ func (c *RegistryClient) Get(ctx context.Context) (*RegistryDocument, bool, erro
 		}
 		return nil, false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		if c.cached != nil {
 			return c.cached, true, fmt.Errorf("registry returned HTTP %d", resp.StatusCode)
@@ -200,7 +200,7 @@ func (c *RegistryClient) Download(ctx context.Context, item RegistryItem) (strin
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("skin download returned HTTP %d", resp.StatusCode)
 	}
