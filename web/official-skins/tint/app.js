@@ -673,8 +673,13 @@
           }
           items.forEach(function (img) {
             var thumb = thumbOf(img);
+            var thumbImg = h('img', { src: thumb, loading: 'lazy', alt: img.origin_name });
+            if (img.width > 0 && img.height > 0) {
+              thumbImg.setAttribute('width', img.width);
+              thumbImg.setAttribute('height', img.height);
+            }
             var card = h('div', { class: 'wall-card' }, [
-              h('img', { src: thumb, loading: 'lazy', alt: img.origin_name }),
+              thumbImg,
               h('div', { class: 'meta', text: img.origin_name }),
             ]);
             paletteFromUrl(thumb, function (col) {

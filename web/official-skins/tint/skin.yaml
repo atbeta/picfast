@@ -1,7 +1,7 @@
 id: tint
 name: 染色 Stained
 description: Living stained-glass skin — ambient room color and jewel accents drawn from your photographs. Implements all six routes.
-version: 2.1.4
+version: 2.1.5
 author: PicFast
 homepage: https://github.com/atbeta/picfast
 min_skin_api: 1

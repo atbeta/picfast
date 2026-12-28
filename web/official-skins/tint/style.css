@@ -274,7 +274,7 @@ h1.display {
 }
 
 .wall-card:hover { transform: translateY(-3px); }
-.wall-card img { width: 100%; display: block; }
+.wall-card img { width: 100%; height: auto; display: block; }
 .wall-card .meta {
   padding: 9px 12px;
   font-size: 12px;
