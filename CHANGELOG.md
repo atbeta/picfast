@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.30.0](https://github.com/atbeta/picfast/compare/v0.29.2...v0.30.0) (2026-12-28)
+
+
+### Features
+
+* **skins:** complete official theme collection ([0a82f42](https://github.com/atbeta/picfast/commit/0a82f42ed0708ad17f9e92e633f9e4bce3efe803))
+* **skins:** expand official themes to seven styles ([e64c451](https://github.com/atbeta/picfast/commit/e64c451baba7b22d3cba53e3e1c5f3d9c37c42d1))
+* **skins:** integrate remote theme registry ([1e24f25](https://github.com/atbeta/picfast/commit/1e24f253fb3c18e09c0c67f65e4d787b2c517280))
+
+
+### Bug Fixes
+
+* **skins:** check registry response close errors ([5631ba4](https://github.com/atbeta/picfast/commit/5631ba40ecffc33063fccbf1d4e56ab56b15d8b5))
+* **skins:** correct dark mode text contrast ([99056f8](https://github.com/atbeta/picfast/commit/99056f8d912c2657a17eafdcb2bf2c79c606ee4b))
+* **skins:** load starter images from the current origin ([9a5c54a](https://github.com/atbeta/picfast/commit/9a5c54a4af1ca33aced396c6a20826df7cbd46cb))
+* **skins:** meet WCAG AA in light themes ([b81cdd1](https://github.com/atbeta/picfast/commit/b81cdd18989cf6734f7dca57c139825f8ca88238))
+* **skins:** preserve Tint thumbnail layout while loading ([1e4b658](https://github.com/atbeta/picfast/commit/1e4b658b6a396490a4f4764df9273445beabbe07))
+
 ## [0.29.2](https://github.com/atbeta/picfast/compare/v0.29.1...v0.29.2) (2026-12-27)
 
 
