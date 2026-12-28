@@ -249,8 +249,11 @@ async function main() {
   const installedIds = listAfterOfficial.data.items.map((s) => s.id)
   check(['pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'bureau', 'mono'].every((id) => installedIds.includes(id)), 'All 8 official packages quick-installed via UI buttons', installedIds.join(','))
 
+  const firstCardDetails = guest.locator('details').first()
+  check(await firstCardDetails.count() > 0 && !(await firstCardDetails.evaluate((el) => el.open)), 'Appearance cards start with secondary details collapsed')
+  await firstCardDetails.locator('summary').click()
   const capText = await guest.locator('body').innerText()
-  check(capText.includes('匿名上传') || capText.includes('Guest upload'), 'Appearance cards render capability badges')
+  check(capText.includes('匿名上传') || capText.includes('Guest upload'), 'Appearance details expose routes and capabilities on demand')
   await guest.screenshot({ path: path.join(OUT, '00-admin-appearance.png'), fullPage: true })
 
   // Upload third-party aurora zip through admin UI file input

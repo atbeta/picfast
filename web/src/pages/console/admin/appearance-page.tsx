@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Upload, Check, ExternalLink, Trash2, RotateCcw, Palette, AlertTriangle } from 'lucide-react'
+import { Upload, Check, ExternalLink, Trash2, RotateCcw, Palette, AlertTriangle, ChevronDown } from 'lucide-react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadingState } from '@/components/page-states'
 import { extractErrorMessage } from '@/lib/error-handler'
 import { getAdminSettings, updateAdminSettings } from '@/lib/admin-api'
-import { listSkins, activateSkin, installSkinZip, installOfficialSkin, deleteSkin, type SkinInfo } from '@/lib/skin-api'
+import { listSkins, activateSkin, installSkinZip, installOfficialSkin, deleteSkin, type SkinInfo, type OfficialSkinPackage } from '@/lib/skin-api'
 import type { ThemeMode } from '@/lib/theme-config'
 
 export function AdminAppearancePage() {
@@ -144,17 +144,44 @@ export function AdminAppearancePage() {
     'library-write': t('skin.capLibraryWrite'),
   }
 
-  const renderCapabilities = (caps?: string[]) =>
-    caps && caps.length > 0 ? (
-      <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
-        <span>{t('skin.capabilitiesLabel')}:</span>
-        {caps.map((c) => (
-          <span key={c} className="rounded border border-border/70 bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">
-            {capLabels[c] || c}
-          </span>
-        ))}
+  const renderDetails = (s: SkinInfo | OfficialSkinPackage) => (
+    <details className="group pt-1">
+      <summary className="inline-flex h-8 cursor-pointer select-none items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
+        {t('skin.detailsToggle')}
+      </summary>
+      <div className="mt-2 space-y-2 border-t border-border/60 pt-3 text-xs leading-5 text-muted-foreground">
+        {s.description && <p>{s.description}</p>}
+        {s.author && <p>by {s.author} · id: {s.id}</p>}
+        <p><span className="font-medium text-foreground/80">{t('skin.routesLabel')}:</span> {s.routes.map((r) => routeLabels[r] || r).join(' · ')}</p>
+        {s.capabilities && s.capabilities.length > 0 && (
+          <p><span className="font-medium text-foreground/80">{t('skin.capabilitiesLabel')}:</span> {s.capabilities.map((c) => capLabels[c] || c).join(' · ')}</p>
+        )}
+        <a
+          href={`${'active' in s && s.active ? '/' : `/?preview_skin=${encodeURIComponent(s.id)}`}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-primary hover:underline"
+        >
+          <ExternalLink className="size-3" />
+          {t('skin.previewHome')}
+        </a>
+        {'builtin' in s && !s.builtin && (
+          <div>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 px-2 text-destructive hover:text-destructive"
+              onClick={() => setDeleteTarget(s)}
+            >
+              <Trash2 className="mr-1 size-3.5" />
+              {t('skin.uninstallSkin')}
+            </Button>
+          </div>
+        )}
       </div>
-    ) : null
+    </details>
+  )
 
   return (
     <div className="space-y-6">
@@ -209,21 +236,12 @@ export function AdminAppearancePage() {
                       </span>
                     )}
                   </div>
-                  {s.description && <p className="text-xs leading-5 text-muted-foreground">{s.description}</p>}
-                  {s.author && <p className="text-[11px] text-muted-foreground/80">by {s.author} · id: {s.id}</p>}
                   {!s.compatible && (
                     <p className="flex items-start gap-1.5 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
                       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                       {s.incompatible_reason || t('skin.incompatibleBadge')}
                     </p>
                   )}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
-                    <span>{t('skin.routesLabel')}:</span>
-                    {s.routes.map((r) => (
-                      <span key={r} className="rounded bg-muted px-1.5 py-0.5">{routeLabels[r] || r}</span>
-                    ))}
-                  </div>
-                  {renderCapabilities(s.capabilities)}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -235,15 +253,6 @@ export function AdminAppearancePage() {
                   >
                     {t('skin.useSkin')}
                   </Button>
-                  <a
-                    href={`${s.active ? '/' : `/?preview_skin=${encodeURIComponent(s.id)}`}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={buttonVariants({ size: 'sm', variant: 'outline' })}
-                  >
-                    <ExternalLink className="mr-1 size-3" />
-                    {t('skin.previewHome')}
-                  </a>
                   {s.routes.includes('gallery') && (
                     <a
                       href={`${s.active ? '/gallery' : `/gallery?preview_skin=${encodeURIComponent(s.id)}`}`}
@@ -255,17 +264,7 @@ export function AdminAppearancePage() {
                       {t('skin.previewGallery')}
                     </a>
                   )}
-                  {!s.builtin && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => setDeleteTarget(s)}
-                    >
-                      <Trash2 className="mr-1 size-3.5" />
-                      {t('skin.uninstallSkin')}
-                    </Button>
-                  )}
+                  {renderDetails(s)}
                 </div>
               </div>
             ))}
@@ -321,20 +320,12 @@ export function AdminAppearancePage() {
                       </span>
                     )}
                   </div>
-                  {o.description && <p className="text-xs leading-5 text-muted-foreground">{o.description}</p>}
                   {!o.compatible && (
                     <p className="flex items-start gap-1.5 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
                       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                       {o.incompatible_reason || t('skin.incompatibleBadge')}
                     </p>
                   )}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
-                    <span>{t('skin.routesLabel')}:</span>
-                    {o.routes.map((r) => (
-                      <span key={r} className="rounded bg-muted px-1.5 py-0.5">{routeLabels[r] || r}</span>
-                    ))}
-                  </div>
-                  {renderCapabilities(o.capabilities)}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -359,6 +350,7 @@ export function AdminAppearancePage() {
                   <a href={o.download_url} download={`picfast-skin-${o.id}.zip`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
                     {t('skin.downloadZip')}
                   </a>
+                  {renderDetails(o)}
                 </div>
               </div>
             ))}
