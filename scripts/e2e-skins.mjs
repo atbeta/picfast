@@ -233,21 +233,23 @@ async function main() {
   const appearanceRes = await guest.goto(BASE + '/admin/appearance', { waitUntil: 'networkidle' })
   check(appearanceRes.status() === 200 && appearanceRes.headers()['x-picfast-skin'] === undefined, 'Admin /admin/appearance served by official shell (no X-PicFast-Skin)')
 
-  // Quick install all 4 official skins through UI buttons
+  // Install all 8 curated themes through the remote registry cards
   for (let i = 0; i < 8; i++) {
-    const btns = guest.locator('button', { hasText: /快速安装|Quick install/ })
+    const btns = guest.locator('article div.px-4.pb-4 button', { hasText: /^安装$|^Install$/ })
     const n = await btns.count()
     if (n === 0) break
     const [resp] = await Promise.all([
-      guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/install-official') && r.request().method() === 'POST'),
+      guest.waitForResponse((r) => r.url().endsWith('/api/v1/admin/skins/install-remote') && r.request().method() === 'POST'),
       btns.first().click(),
     ])
-    await resp.json()
+    check(resp.status() === 200, 'Curated theme installed through registry UI (HTTP ' + resp.status() + ')')
     await guest.waitForTimeout(300)
   }
-  const listAfterOfficial = await adminApi('GET', '/admin/skins')
-  const installedIds = listAfterOfficial.data.items.map((s) => s.id)
-  check(['pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'bureau', 'mono'].every((id) => installedIds.includes(id)), 'All 8 official packages quick-installed via UI buttons', installedIds.join(','))
+  const listAfterRegistry = await adminApi('GET', '/admin/skins')
+  const installedIds = listAfterRegistry.data.items.map((s) => s.id)
+  check(['pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'bureau', 'mono'].every((id) => installedIds.includes(id)), 'All 8 curated themes installed via registry UI buttons', installedIds.join(','))
+  const appearanceText = await guest.locator('body').innerText()
+  check(!appearanceText.includes('官方皮肤包') && !appearanceText.includes('Official Skin Packages'), 'Appearance has one curated catalog without duplicate official packages')
 
   const firstCardDetails = guest.locator('details').first()
   check(await firstCardDetails.count() > 0 && !(await firstCardDetails.evaluate((el) => el.open)), 'Appearance cards start with secondary details collapsed')

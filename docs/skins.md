@@ -75,12 +75,12 @@ preview: preview.jpg   # 可选，必须是皮肤目录下的单个文件名（.
 ## 3. 安装、切换与救命开关
 
 - **常驻内置的只有 `default`**：`default`（纸与裱框，正统高级）随前端构建产物位于 `<webDir>/skins/default/`，永远存在、不可删除、不可被 zip 覆盖，是所有皮肤的最终回落兜底。除此之外**没有任何预置的其他皮肤**。
-- **官方可选皮肤包（下载或快速安装）**：官方另外维护的精选皮肤（源码在 `web/official-skins/`，如 `pop` 气泡、`muse` 缪斯、`lumen` 观片台、`tint` 染色、`editorial` 杂志、`pixel` 像素、`bureau` 商务、`mono` 黑白）在 `pnpm build` 时被打包成 zip 放在 `<webDir>/official-skins/<id>.zip`（预览图为 `<id>.jpg` 或 `<id>.svg`），作为**官方皮肤包**展示在后台“外观与皮肤”页的独立区域。站长可以直接**下载 zip**（`GET /official-skins/<id>.zip`），或点击**快速安装**（`POST /api/v1/admin/skins/install-official` 传 `{"id": "<id>"}`，服务端走与第三方 zip 完全相同的安装逻辑把 zip 安装进 `skins_dir`）。
+- **官方包兼容下载接口**：精选主题源码仍在 `web/official-skins/`，构建时打包到 `<webDir>/official-skins/<id>.zip`。`GET /official-skins/<id>.zip` 与 `POST /api/v1/admin/skins/install-official` 保留给已有下载链接和自动化调用；后台不再设置重复的官方包卡片，统一通过下方主题站远程目录发现与安装。
 - **后台 zip 安装**：站长进入 `/admin` → **外观与皮肤**（`/admin/appearance`）→ 选择 zip 上传。外观卡片可直接打开“预览首页”或“预览图库”新窗口（未启用皮肤通过 `?preview_skin=<id>` 预览，仅管理员有效）。
 - **服务器目录安装**：把皮肤文件夹放到 `skins_dir`（默认 `./data/skins`，环境变量 `PICFAST_SERVER_SKINS_DIR` 可改）下，刷新后台页面即可看到。
 - **预览未启用皮肤（支持跨页保持）**：管理员访问 `/?preview_skin=<id>`（或 `/gallery?preview_skin=<id>`）可以预览任意已安装皮肤而不影响访客。首次预览时服务端会写入一个 **30 分钟有效的 HttpOnly cookie（`pf_preview_skin`）**，之后点击皮肤内部的链接跳到 `/gallery`、`/images/...` 等页面仍保持预览；页面底部会出现浮条提示当前正在预览的皮肤，点击 **Exit preview**（或访问 `?preview_skin=`）即可清除预览 cookie 回到正式皮肤。非管理员即使手动伪造该 cookie 或参数也会被服务端忽略。预览页 `pf.boot.preview` 为 `true`。
 - **恢复默认（救命开关）**：`/admin/appearance` 点击“恢复默认皮肤”，或直接访问始终官方渲染的 `/admin/appearance`。即使第三方皮肤出问题，后台与设置页也永远可达。卸载正在使用的皮肤会自动切回 `default`。
-- **官方与第三方同等待遇**：官方可选皮肤一旦通过快速安装或 zip 安装进入 `skins_dir`，`builtin` 为 `false`，与第三方皮肤一样可卸载、可被后续上传的 zip 覆盖更新；卸载正在使用的皮肤会自动切回 `default`，而官方包仍在“官方皮肤包”区域可随时重新安装。
+- **官方与第三方同等待遇**：精选主题一旦通过远程目录或 zip 安装进入 `skins_dir`，`builtin` 为 `false`，与第三方皮肤一样可卸载、可被后续上传的 zip 覆盖更新；卸载正在使用的皮肤会自动切回 `default`，需要时可从主题站目录重新安装。
 
 ### 主题站远程目录与本地安装
 
@@ -278,7 +278,7 @@ node scripts/e2e-skins.mjs
 
 1. **Starter 参考模板（推荐起点）**：`internal/skin/starter/`（通过 `picfast skin init` 释放）。纯 HTML/CSS/JS 免构建实现全部 6 个路由，演示了安全的 `el()` DOM 构建器（不用 `innerHTML`、不用内联 `onclick`）、中英双语 `pf.messages`、`pf.upload` 进度与取消、图片搜索/分页/复制/删除、相册与标签管理、`pf.strategies.list` 等标准模式。
 2. **默认皮肤参考实现**：源码在 `web/skins/default/`（React + Vite 多入口构建，运行数据层同样调用 `window.PicFastKit` 的能力，证明 kit 能承载复杂界面）。`third-party` 若要使用 React/Vite 构建自己的皮肤，记得把 Vite `base` 设为 `'./'`，并保证 `skin.yaml`、构建后的 HTML/JS/CSS 与 preview 图位于同一目录树根层级。
-3. **官方可选皮肤包源码**：仓库 `web/official-skins/` 下有 `pop`（气泡）、`muse`（缪斯）、`lumen`（观片台）、`tint`（染色）四套纯 HTML/CSS/JS 皮肤源码，构建时由 `web/scripts/pack-official-skins.mjs` 打包成 zip 分发到 `dist/official-skins/`，站长按需下载或快速安装。`pop`（气泡贴纸）、`muse`（暗夜典藏美术馆，默认深色系）、`lumen`（精密光学工作台）、`tint`（照片取色彩色玻璃，v2 起）四套官方包均完整实现全部 6 个皮肤路由，各自代表不同风格象限。部分路由自动回落机制本身仍然支持任意第三方部分路由皮肤，并由 `scripts/e2e-skins.mjs` 的迷你单路由皮肤测试覆盖。
+3. **精选主题源码**：仓库 `web/official-skins/` 提供 `pop`、`muse`、`lumen`、`tint`、`editorial`、`pixel`、`bureau`、`mono` 八套纯 HTML/CSS/JS 主题，构建时由 `web/scripts/pack-official-skins.mjs` 打包到 `dist/official-skins/`，并同步发布到主题站。八套主题均完整实现全部 6 个皮肤路由，后台统一从主题站远程目录安装；本地开发与自动化仍可直接使用 zip。部分路由自动回落机制本身仍然支持任意第三方部分路由皮肤，并由 `scripts/e2e-skins.mjs` 的迷你单路由皮肤测试覆盖。
    - 本地单独打包测试 zip（zip 根目录直接放 `skin.yaml`）：
      ```sh
      cd web/official-skins/tint && zip -r /tmp/tint-skin.zip . && cd -

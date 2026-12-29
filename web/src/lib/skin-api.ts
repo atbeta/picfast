@@ -100,13 +100,6 @@ export async function installSkinZip(file: File): Promise<SkinListResponse> {
   return res.data.data
 }
 
-export async function installOfficialSkin(id: string): Promise<SkinListResponse> {
-  const res = await api.post<ApiResponse<SkinListResponse>>('/admin/skins/install-official', { id }, {
-    timeout: 180000,
-  })
-  return res.data.data
-}
-
 export async function installRemoteSkin(id: string): Promise<SkinListResponse> {
   const res = await api.post<ApiResponse<SkinListResponse>>('/admin/skins/install-remote', { id }, {
     timeout: 180000,
