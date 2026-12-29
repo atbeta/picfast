@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.1](https://github.com/atbeta/picfast/compare/v0.30.0...v0.30.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **skins:** keep theme discovery in one catalog ([d2bb164](https://github.com/atbeta/picfast/commit/d2bb164bdaf37ba24aa6dbd513e5537b67582265))
+
 ## [0.30.0](https://github.com/atbeta/picfast/compare/v0.29.2...v0.30.0) (2026-12-28)
 
 
