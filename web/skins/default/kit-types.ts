@@ -141,7 +141,7 @@ export interface PicFastKit {
     publicGet: (key: string) => Promise<KitImageResponse>
     update: (key: string, patch: { permission?: number; album_id?: number | null }) => Promise<KitImageResponse>
     remove: (key: string) => Promise<Record<string, never>>
-    batchRemove: (keys: string[]) => Promise<unknown>
+    batchRemove: (keys: string[]) => Promise<{ deleted: number; failed: number }>
   }
   albums: {
     list: (params?: { page?: number; page_size?: number }) => Promise<KitPaginated<KitAlbum>>

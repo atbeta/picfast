@@ -676,7 +676,7 @@ async function main() {
       pp.locator('a[href="/gallery?album_id=' + newAlbId + '"]').first().click(),
     ])
     let albChipVisible = true
-    await pp.locator('button[aria-label="Clear album filter"]').waitFor({ state: 'visible', timeout: 6000 }).catch(() => { albChipVisible = false })
+    await pp.getByTestId('clear-album').waitFor({ state: 'visible', timeout: 6000 }).catch(() => { albChipVisible = false })
     check(pp.url().includes('album_id=' + newAlbId) && albChipVisible, 'Clicking album navigates to /gallery?album_id= and shows removable filter chip', 'url=' + pp.url() + ' chipVisible=' + albChipVisible)
 
     // 2. Detail drawer album select '—' sends album_id: null and actually clears album
@@ -724,12 +724,56 @@ async function main() {
       tagLink.click(),
     ])
     await pp.waitForTimeout(600)
-    const tagChipVisible = await pp.locator('button[aria-label="Clear tag filter"]').isVisible()
+    const tagChipVisible = await pp.getByTestId('clear-tag').isVisible()
     check(new URL(pp.url()).pathname === '/gallery' && pp.url().includes(tagId) && tagChipVisible, 'Clicking tag chip navigates to tag-filtered gallery with visible tag chip')
     await pp.screenshot({ path: path.join(OUT, 'default-gallery-tag-filter.png') })
-    await pp.locator('button[aria-label="Clear tag filter"]').click()
+    await pp.getByTestId('clear-tag').click()
     await pp.waitForTimeout(500)
     check(!pp.url().includes('tag_ids='), 'Clearing tag chip removes tag_ids filter from URL')
+
+    // Only visible items may be used by any batch action.
+    const selectPage = pp.getByTestId('gallery-select-page')
+    const batch = pp.getByTestId('gallery-batch')
+    await selectPage.click()
+    await batch.waitFor()
+    await pp.locator('select[name="permission"]').selectOption('0')
+    await batch.waitFor({ state: 'detached' })
+    await pp.getByTestId('gallery-reset').click()
+    await selectPage.click()
+    await batch.waitFor()
+    await pp.getByTestId('gallery-advanced').click()
+    await pp.locator('select[name="extension"]').selectOption('png')
+    await batch.waitFor({ state: 'detached' })
+    check(!(await batch.count()), 'Changing filters clears page selection even when the same images match')
+    await pp.locator('[name="date_from"]').fill('2000-01-01')
+    const [filteredResp] = await Promise.all([
+      pp.waitForResponse((r) => r.url().includes('/api/v1/images?') && r.url().includes('date_to=')),
+      pp.locator('[name="date_to"]').fill('2099-12-31'),
+    ])
+    const params = new URL(filteredResp.url()).searchParams
+    check(params.get('extension') === 'png' && params.get('date_from') && params.get('date_to') && filteredResp.ok(),
+      'Gallery combines format and date range in a single list request')
+    await pp.getByTestId('gallery-reset').click()
+    await selectPage.click()
+    const [download] = await Promise.all([pp.waitForEvent('download'), pp.getByTestId('gallery-download').click()])
+    const archive = fs.readFileSync(await download.path())
+    check(download.suggestedFilename().endsWith('.zip') && archive.readUInt32LE(0) === 0x04034b50 &&
+      archive.readUInt16LE(archive.length - 12) >= 3, 'ZIP includes all selected originals')
+    await pp.setViewportSize({ width: 360, height: 760 })
+    check(await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      'Expanded filters and batch actions fit a narrow mobile gallery')
+    await pp.setViewportSize({ width: 1360, height: 900 })
+    await pp.getByTestId('gallery-destination').selectOption(String(newAlbId))
+    await pp.getByTestId('gallery-move').click()
+    await batch.waitFor({ state: 'detached' })
+    const moved = await pp.evaluate(async (id) => (await window.PicFastKit.images.list({ album_id: id })).total, newAlbId)
+    check(moved >= 3, 'Move updates the album for each selected image')
+    await selectPage.click()
+    await pp.getByTestId('gallery-destination').selectOption('none')
+    await pp.getByTestId('gallery-move').click()
+    await batch.waitFor({ state: 'detached' })
+    const remaining = await pp.evaluate(async (id) => (await window.PicFastKit.images.list({ album_id: id })).total, newAlbId)
+    check(remaining === 0, 'Removing selected images from the album keeps the originals')
 
     // Dark mode screenshot of native gallery
     await pp.evaluate(() => window.PicFastKit.setTheme('dark'))

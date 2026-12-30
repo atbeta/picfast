@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -136,6 +137,24 @@ func TestImageGet(t *testing.T) {
 	img := respDataMap(t, parseResp(t, rec))
 	if img["mimetype"] != "image/png" {
 		t.Fatalf("mimetype = %v, want image/png", img["mimetype"])
+	}
+}
+
+func TestImageOwnerDownload(t *testing.T) {
+	env := newTestEnv(t)
+	_, group, user := env.seedSetup(t)
+	key := uploadAndGetKey(t, env, env.generateToken(t, user.ID, domain.RoleUser, group.ID))
+	url := "/i/" + key + ".png"
+	get := func(path string) *httptest.ResponseRecorder {
+		return doReq(env.Router, env.authReq(t, http.MethodGet, path, nil, user.ID, domain.RoleUser, group.ID))
+	}
+	inline, download := get(url), get(url+"?download=1")
+	if download.Code != http.StatusOK || download.Body.Len() == 0 || download.Body.String() != inline.Body.String() {
+		t.Fatalf("download did not return the original: %d", download.Code)
+	}
+	if inline.Header().Get("Content-Disposition") != "" || download.Header().Get("Content-Disposition") != "attachment" ||
+		!strings.Contains(download.Header().Get("Cache-Control"), "no-store") {
+		t.Fatalf("unexpected headers: inline=%v download=%v", inline.Header(), download.Header())
 	}
 }
 

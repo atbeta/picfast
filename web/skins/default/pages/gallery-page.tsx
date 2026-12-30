@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Search, Copy, Check, CheckSquare, Square, Trash2, X, ExternalLink,
-  ChevronLeft, ChevronRight, Upload, LayoutGrid, Rows3, List, Plus,
+  ChevronLeft, ChevronRight, Upload, LayoutGrid, Rows3, List, Plus, SlidersHorizontal,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,7 @@ import {
   type SkinImage,
   useUploadQueue,
 } from '../skin-context'
+import { GalleryBatch } from './gallery-batch'
 import { SkinShell } from '../layout'
 
 interface ImagePageData {
@@ -52,7 +53,12 @@ export function GalleryPage() {
     [tagIdsParam],
   )
   const albumId = urlAlbum
-  const filterKey = `${albumId}|${tagIdsParam}`
+  const [advanced, setAdvanced] = useState(false)
+  const [extension, setExtension] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const advancedCount = [extension, from, to].filter(Boolean).length
+  const filterKey = JSON.stringify([albumId, tagIdsParam, extension, from, to])
   const [pageState, setPageState] = useState<{ value: number; forKey: string }>({ value: 1, forKey: filterKey })
   const page = pageState.forKey === filterKey ? pageState.value : 1
   const setPage = (updater: number | ((prev: number) => number)) => {
@@ -76,7 +82,7 @@ export function GalleryPage() {
   const [format, setFormat] = useState(() => {
     try { return localStorage.getItem('pf_copy_format') || 'url' } catch { return 'url' }
   })
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
   const [active, setActive] = useState<SkinImage | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [tagInput, setTagInput] = useState('')
@@ -95,20 +101,35 @@ export function GalleryPage() {
     queryFn: () => kit.tags.list(),
   })
 
-  const { data, isLoading } = useQuery<ImagePageData>({
-    queryKey: ['skin-images', page, pageSize, albumId, keyword, permFilter, tagIdsParam, queue.completedVersion],
+  const queryKey = ['skin-images', page, pageSize, filterKey, keyword, permFilter, queue.completedVersion]
+  const { data, isLoading, isError, refetch } = useQuery<ImagePageData>({
+    queryKey,
     queryFn: () =>
       kit.images.list({
         page,
         page_size: pageSize,
         album_id: albumId || undefined,
         keyword: keyword || undefined,
+        extension: extension || undefined,
+        // The API uses inclusive RFC3339 bounds. Interpret calendar dates in the user's time zone.
+        date_from: from ? new Date(from + 'T00:00:00').toISOString() : undefined,
+        date_to: to ? new Date(to + 'T23:59:59').toISOString().replace('.000Z', '.999999Z') : undefined,
         permission: permFilter === 'all' ? undefined : Number(permFilter),
         tag_ids: tagIds.length ? tagIds : undefined,
       }) as Promise<ImagePageData>,
   })
 
   const items = useMemo(() => data?.items ?? [], [data])
+  // Reset synchronously so no action can target a previous page, including after back navigation.
+  const scope = JSON.stringify(queryKey)
+  const [selectionScope, setSelectionScope] = useState(scope)
+  const [selected, setSelected] = useState(new Set<string>())
+  if (scope !== selectionScope) {
+    setSelectionScope(scope)
+    setSelected(new Set())
+  }
+  const chosen = items.filter((image) => selected.has(image.key))
+  const allSelected = items.length > 0 && chosen.length === items.length
   const totalPages = data ? (data.total_pages > 0 ? data.total_pages : Math.max(1, Math.ceil(data.total / pageSize))) : 1
   const uploadingPlaceholders = useMemo(
     () => queue.items.filter((it) => it.status !== 'done' && it.status !== 'error').slice(0, viewMode === 'compact' ? 12 : 8),
@@ -183,27 +204,6 @@ export function GalleryPage() {
     }
   }
 
-  const batchCopy = async () => {
-    const chosen = items.filter((im) => selected.has(im.key))
-    if (!chosen.length) return
-    const text = chosen.map((im) => kit.link(im, format)).join('\n')
-    await kit.copyText(text)
-    toast.success(t('skin.batchCopied', { count: chosen.length }))
-  }
-
-  const batchDelete = async () => {
-    if (!selected.size) return
-    if (!window.confirm(t('skin.confirmBatchDelete', { count: selected.size }))) return
-    try {
-      await kit.images.batchRemove(Array.from(selected))
-      toast.success(t('skin.deleteSuccessSimple'))
-      setSelected(new Set())
-      await qc.invalidateQueries({ queryKey: ['skin-images'] })
-    } catch {
-      toast.error(t('skin.deleteFailed'))
-    }
-  }
-
   const deleteOne = async (img: SkinImage) => {
     if (!window.confirm(t('skin.confirmDeleteImage'))) return
     try {
@@ -265,6 +265,20 @@ export function GalleryPage() {
     setSearchParams(next)
   }
 
+  const filtered = !!(keyword || albumId || tagIds.length || advancedCount || permFilter !== 'all')
+  const resetFilters = () => {
+    setFrom('')
+    setTo('')
+    setExtension('')
+    setPermFilter('all')
+    setKeyword('')
+    setKeywordInput('')
+    setPage(1)
+    const next = new URLSearchParams(searchParams)
+    next.delete('album_id')
+    next.delete('tag_ids')
+    setSearchParams(next, { replace: true })
+  }
   const activeAlbum = albumId ? albums.find((a) => a.id === albumId) : undefined
 
   return (
@@ -300,11 +314,10 @@ export function GalleryPage() {
                 )
               })}
             </div>
-            <Button size="sm" variant="outline" onClick={() => {
-              const keys = items.map((im) => im.key)
-              setSelected((prev) => (prev.size === keys.length ? new Set() : new Set(keys)))
+            <Button size="sm" variant="outline" data-testid="gallery-select-page" disabled={!items.length || batchBusy} onClick={() => {
+              setSelected(allSelected ? new Set() : new Set(items.map((im) => im.key)))
             }}>
-              {selected.size === items.length && items.length > 0 ? t('skin.deselectAll') : t('skin.selectAllPage')}
+              {allSelected ? t('skin.deselectAll') : t('skin.selectAllPage')}
             </Button>
           </div>
         </div>
@@ -341,7 +354,7 @@ export function GalleryPage() {
               setSearchParams(next, { replace: true })
             }}
             aria-label={t('skin.albumsPage')}
-            className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none"
+            className="h-9 max-w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none"
           >
             <option value="all">{t('common.all')}</option>
             {albums.map((a) => (
@@ -350,18 +363,25 @@ export function GalleryPage() {
           </select>
 
           <select
+            name="permission"
             value={permFilter}
             onChange={(e) => {
               setPermFilter(e.target.value as 'all' | '1' | '0')
               setPage(1)
             }}
             aria-label={t('skin.permission')}
-            className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none"
+            className="h-9 max-w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none"
           >
             <option value="all">{t('skin.visibilityAll')}</option>
             <option value="1">{t('skin.publicFilter')}</option>
             <option value="0">{t('skin.privateFilter')}</option>
           </select>
+
+          <Button size="sm" variant="outline" aria-expanded={advanced} aria-controls="gallery-filters"
+            data-testid="gallery-advanced" onClick={() => setAdvanced(!advanced)}>
+            <SlidersHorizontal />{t('images.advancedSearch')}{advancedCount > 0 && ` (${advancedCount})`}
+          </Button>
+          {filtered && <Button size="sm" variant="ghost" onClick={resetFilters} data-testid="gallery-reset">{t('skin.resetFilters')}</Button>}
 
           <div className="ml-auto flex items-center gap-1 rounded-lg border border-input bg-background p-1">
             {FORMATS.map((f) => (
@@ -380,6 +400,44 @@ export function GalleryPage() {
               </button>
             ))}
           </div>
+
+          <div id="gallery-filters" hidden={!advanced}
+            className="grid w-full min-w-0 gap-3 border-t border-border/50 pt-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+            <label className="grid min-w-0 gap-1.5">
+              {t('images.filterExtension')}
+              <select value={extension} name="extension" onChange={(e) => setExtension(e.target.value)}
+                className="h-9 rounded-lg border border-input bg-background px-2">
+                <option value="">{t('common.all')}</option>
+                {['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico', 'heic', 'tiff', 'jxl'].map((ext) =>
+                  <option key={ext} value={ext}>{ext.toUpperCase()}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1.5">
+              {t('images.filterDateFrom')}
+              <input type="date" name="date_from" value={from} max={to || undefined}
+                onChange={(e) => { if (e.target.validity.valid) setFrom(e.target.value) }}
+                className="h-9 min-w-0 rounded-lg border border-input bg-background px-2 dark:scheme-dark" />
+            </label>
+            <label className="grid min-w-0 gap-1.5">
+              {t('images.filterDateTo')}
+              <input type="date" name="date_to" value={to} min={from || undefined}
+                onChange={(e) => { if (e.target.validity.valid) setTo(e.target.value) }}
+                className="h-9 min-w-0 rounded-lg border border-input bg-background px-2 dark:scheme-dark" />
+            </label>
+            <label className="grid min-w-0 gap-1.5">
+              {t('images.filterTags')}
+              <select value="" className="h-9 min-w-0 rounded-lg border border-input bg-background px-2"
+                onChange={(e) => {
+                  const next = new URLSearchParams(searchParams)
+                  next.set('tag_ids', [...tagIds, e.target.value].join(','))
+                  setSearchParams(next, { replace: true })
+                }}>
+                <option value="" disabled>{t('tags.select')}</option>
+                {tagsData?.filter((tg) => !tagIds.includes(tg.id)).map((tg) =>
+                  <option key={tg.id} value={tg.id}>{tg.name}</option>)}
+              </select>
+            </label>
+          </div>
         </div>
 
         {(tagIds.length > 0 || albumId > 0) && (
@@ -387,7 +445,7 @@ export function GalleryPage() {
             {tagIds.length > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 font-medium text-primary">
                 #{tagIds.map((id) => tagsData?.find((tg) => tg.id === id)?.name || id).join(', #')}
-                <button type="button" onClick={clearTagFilter} className="rounded-full p-0.5 hover:bg-primary/15" aria-label="Clear tag filter">
+                <button type="button" onClick={clearTagFilter} className="rounded-full p-0.5 hover:bg-primary/15" data-testid="clear-tag" aria-label={t('skin.clearTag')}>
                   <X className="size-3" />
                 </button>
               </span>
@@ -403,7 +461,7 @@ export function GalleryPage() {
                     setSearchParams(next)
                   }}
                   className="rounded-full p-0.5 hover:bg-background"
-                  aria-label="Clear album filter"
+                  data-testid="clear-album" aria-label={t('skin.clearAlbum')}
                 >
                   <X className="size-3" />
                 </button>
@@ -412,23 +470,9 @@ export function GalleryPage() {
           </div>
         )}
 
-        {selected.size > 0 && (
-          <div className="pf-skin-mat flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
-            <span className="text-xs font-medium">{t('skin.selectedCount', { count: selected.size })}</span>
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="outline" onClick={() => void batchCopy()}>
-                <Copy className="mr-1.5 size-3.5" />
-                {t('skin.batchCopy')}
-              </Button>
-              <Button size="sm" variant="destructive" onClick={() => void batchDelete()}>
-                <Trash2 className="mr-1.5 size-3.5" />
-                {t('skin.batchDelete')}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-                <X className="size-3.5" />
-              </Button>
-            </div>
-          </div>
+        {chosen.length > 0 && (
+          <GalleryBatch images={chosen} albums={albums} format={format} busy={batchBusy}
+            setBusy={setBatchBusy} clear={() => setSelected(new Set())} />
         )}
 
         {uploadingPlaceholders.length > 0 && (
@@ -456,6 +500,16 @@ export function GalleryPage() {
           <div className="flex items-center justify-center py-24">
             <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
+        ) : isError && !data ? (
+          <div role="alert" className="space-y-3 py-16 text-center text-sm">
+            <p>{t('images.loadFailed')}</p>
+            <Button variant="outline" onClick={() => void refetch()}>{t('skin.retry')}</Button>
+          </div>
+        ) : items.length === 0 && (filtered || page > 1) && !uploadingPlaceholders.length ? (
+          <div className="space-y-3 py-16 text-center text-sm">
+            <p>{t('skin.noMatches')}</p>
+            <Button variant="outline" onClick={resetFilters}>{t('skin.resetFilters')}</Button>
+          </div>
         ) : items.length === 0 && uploadingPlaceholders.length === 0 ? (
           <div className="pf-skin-mat flex flex-col items-center justify-center rounded-2xl border-dashed py-24 text-center">
             <p className="text-base font-medium">{t('skin.noImages')}</p>
@@ -471,7 +525,7 @@ export function GalleryPage() {
               const isSel = selected.has(img.key)
               return (
                 <div key={img.key} className={`flex items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/40 ${isSel ? 'bg-primary/5' : ''}`}>
-                  <button type="button" onClick={() => toggleSelect(img.key)} className={`shrink-0 rounded p-1 ${isSel ? 'text-primary' : 'text-muted-foreground/60'}`}>
+                  <button type="button" disabled={batchBusy} aria-label={img.origin_name} aria-pressed={isSel} onClick={() => toggleSelect(img.key)} className={`shrink-0 rounded p-1 ${isSel ? 'text-primary' : 'text-muted-foreground/60'}`}>
                     {isSel ? <CheckSquare className="size-4" /> : <Square className="size-4" />}
                   </button>
                   <button type="button" onClick={() => setActive(img)} className="size-12 shrink-0 overflow-hidden rounded-md border border-border/40 bg-muted/30">
@@ -527,6 +581,7 @@ export function GalleryPage() {
                         e.stopPropagation()
                         toggleSelect(img.key)
                       }}
+                      disabled={batchBusy} aria-label={img.origin_name} aria-pressed={isSel}
                       className={`pf-hover-action absolute left-1.5 top-1.5 rounded-md bg-background/90 p-1 shadow-sm transition-opacity ${
                         isSel ? 'opacity-100 text-primary' : 'opacity-0 group-hover:opacity-100 text-muted-foreground'
                       }`}
@@ -561,7 +616,7 @@ export function GalleryPage() {
           </div>
         )}
 
-        {data && data.total > pageSize && (
+        {data && (data.total > pageSize || page > 1) && (
           <div className="flex items-center justify-center gap-3 pt-4">
             <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
               <ChevronLeft className="size-3.5" />

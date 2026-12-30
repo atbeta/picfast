@@ -122,7 +122,14 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 		pathname = img.Path + "/" + img.Name
 	}
 
-	if strategy.StrategyType == "webdav" && service.IsDirectLinkMode(strategy.Configs) {
+	// The gallery needs the original bytes on this origin even for direct-link storage.
+	// Leave normal image delivery and non-owner requests unchanged.
+	viewer, authenticated := r.Context().Value(domain.ContextKeyUserID).(int64)
+	download := authenticated && img.UserID.Valid && img.UserID.Int64 == viewer && r.URL.Query().Get("download") == "1"
+	if download {
+		w.Header().Set("Content-Disposition", "attachment")
+	}
+	if !download && strategy.StrategyType == "webdav" && service.IsDirectLinkMode(strategy.Configs) {
 		if wds, ok := store.(interface{ HasPublicURL() bool }); ok && wds.HasPublicURL() {
 			if img.Permission == int16(domain.PermissionPublic) && params.IsEmpty() {
 				w.Header().Set("Cache-Control", "public, max-age=2592000")
@@ -170,7 +177,7 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 	if isSVGMime(mimetype) {
 		w.Header().Set("Content-Security-Policy", "sandbox allow-same-origin")
 	}
-	if img.Permission == int16(domain.PermissionPrivate) {
+	if download || img.Permission == int16(domain.PermissionPrivate) {
 		w.Header().Set("Cache-Control", "private, no-cache, no-store, must-revalidate")
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=2592000, s-maxage=60")
