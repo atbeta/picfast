@@ -21,8 +21,11 @@ pnpm dev
 Vite 会将以下请求代理到后端：
 
 - `/api`
-- `/i`
-- `/t`
+- `/i/`
+- `/t/`
+- `/_skin-kit`
+
+开发模式下，首页、图库、上传、相册、标签和图片详情直接加载默认皮肤入口，从后端读取站点配置。登录、设置和后台加载官方入口。验证第三方皮肤、预览或按路由回落时，先运行 `pnpm build`，再从 Go 服务地址访问。
 
 默认代理目标为 `http://localhost:8080`（与本地 `go run ./cmd/picfast` 一致），可通过环境变量 `VITE_BACKEND_URL` 覆盖（见 `vite.config.ts`）。
 

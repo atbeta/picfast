@@ -16,6 +16,16 @@ import { DefaultSkinApp } from './app'
 const queryClient = new QueryClient()
 
 async function bootstrap() {
+  if (import.meta.env.DEV && !window.__PF_BOOT__) {
+    const { getSiteConfig } = await import('../../src/lib/site-config')
+    const config = await getSiteConfig()
+    if (config.setup_required) {
+      window.location.replace('/setup')
+      return
+    }
+    const { mode, accent_color, ambient_color } = config.theme_config ?? {}
+    window.__PF_BOOT__ = { ...config, skin: 'default', mode, accent_color, ambient_color }
+  }
   await loadKit()
   createRoot(document.getElementById('skin-root')!).render(
     <StrictMode>

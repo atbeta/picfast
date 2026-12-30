@@ -11,7 +11,24 @@ const backendUrl = process.env.VITE_BACKEND_URL ?? 'http://localhost:8080'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'picfast-default-skin',
+      configureServer(server) {
+        // Match Go's product routes without sending /tags or /images to the asset proxy.
+        server.middlewares.use((req, _res, next) => {
+          const path = req.url?.split('?')[0]
+          if (path && /^\/(?:gallery|upload|albums|tags|images\/[^/]+)?\/?$/.test(path) &&
+              req.headers.accept?.includes('text/html')) {
+            req.url = '/skins/default/index.html'
+          }
+          next()
+        })
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -59,8 +76,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': backendUrl,
-      '/i': backendUrl,
-      '/t': backendUrl,
+      '/i/': backendUrl,
+      '/t/': backendUrl,
       '/_skin-kit': backendUrl,
     },
   },
