@@ -57,6 +57,7 @@
     "accent_color": "Site accent color hex (empty if unset)",
     "ambient_color": "Whether default-skin ambient color extraction is enabled",
     "skin": "ID of the skin that actually rendered this page (may be default due to route fallback)",
+    "external_routes": "When rendering a fallback page, routes handled by the selected skin that require document navigation",
     "route": "Route type for this request: home | gallery | upload | albums | tags | image",
     "skin_api": "Server skin API version (integer, currently 1)",
     "locale": "Initial locale guessed from Accept-Language (zh-CN or en-US); localStorage 'language' wins",

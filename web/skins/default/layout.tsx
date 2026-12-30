@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { SkinLink as Link } from './skin-link'
+import { useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Sun, Moon, ChevronDown, UploadCloud, RotateCw, X, Check, Copy } from 'lucide-react'
 

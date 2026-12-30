@@ -150,7 +150,7 @@ export function HomePage() {
   }
 
   if (!loading && user) {
-    return <Navigate to="/gallery" replace />
+    return boot.external_routes?.includes('gallery') ? <RedirectTo to="/gallery" /> : <Navigate to="/gallery" replace />
   }
 
   if (loading) {
@@ -162,7 +162,7 @@ export function HomePage() {
   }
 
   if (boot.allow_guest_upload === false) {
-    return <RedirectToLogin />
+    return <RedirectTo to="/login" />
   }
 
   const doneItems = items.filter((it) => it.status === 'done' && it.result)
@@ -347,10 +347,10 @@ export function HomePage() {
   )
 }
 
-function RedirectToLogin() {
+function RedirectTo({ to }: { to: string }) {
   useEffect(() => {
-    window.location.replace('/login')
-  }, [])
+    window.location.replace(to)
+  }, [to])
   return (
     <div className="flex min-h-dvh items-center justify-center">
       <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />

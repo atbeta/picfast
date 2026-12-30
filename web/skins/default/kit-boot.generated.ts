@@ -49,6 +49,8 @@ export interface KitBoot {
   ambient_color?: boolean
   /** ID of the skin that actually rendered this page (may be default due to route fallback) */
   skin?: string
+  /** When rendering a fallback page, routes handled by the selected skin that require document navigation */
+  external_routes?: string[]
   /** Route type for this request: home | gallery | upload | albums | tags | image */
   route?: string
   /** Server skin API version (integer, currently 1) */

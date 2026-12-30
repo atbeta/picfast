@@ -236,21 +236,25 @@ func RouteTypeFromPath(path string) string {
 	return ""
 }
 
-func (s *SkinRuntime) resolveSkin(r *http.Request, routeType string) (*skin.Manifest, string) {
+func (s *SkinRuntime) resolveSkin(r *http.Request, routeType string) (*skin.Manifest, string, []string) {
 	requested := s.activeSkinID(r)
-	if m := s.loadManifest(requested); m != nil && m.SupportsRoute(routeType) {
+	var externalRoutes []string
+	if m := s.loadManifest(requested); m != nil {
 		if ok, _ := m.Compatible(); ok {
-			return m, requested
+			if m.SupportsRoute(routeType) {
+				return m, requested, nil
+			}
+			externalRoutes = m.Routes
 		}
 	}
 	if requested != skin.DefaultSkinID {
 		if d := s.loadManifest(skin.DefaultSkinID); d != nil && d.SupportsRoute(routeType) {
 			if ok, _ := d.Compatible(); ok {
-				return d, requested
+				return d, requested, externalRoutes
 			}
 		}
 	}
-	return nil, requested
+	return nil, requested, nil
 }
 
 func (s *SkinRuntime) ListSkins() []map[string]any {
@@ -516,7 +520,7 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(ctx)
 	}
 
-	m, requestedID := s.resolveSkin(r, routeType)
+	m, requestedID, externalRoutes := s.resolveSkin(r, routeType)
 	if m == nil {
 		if s.fallback != nil {
 			s.fallback.ServeHTTP(w, r)
@@ -543,7 +547,9 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := string(raw)
-	bootJSON, _ := json.Marshal(s.buildBoot(r, m.ID, routeType, previewOK))
+	boot := s.buildBoot(r, m.ID, routeType, previewOK)
+	boot.ExternalRoutes = externalRoutes
+	bootJSON, _ := json.Marshal(boot)
 
 	var head strings.Builder
 	fmt.Fprintf(&head, `<base href="/skins/%s/">`, html.EscapeString(m.ID))

@@ -233,6 +233,23 @@ async function main() {
   const appearanceRes = await guest.goto(BASE + '/admin/appearance', { waitUntil: 'networkidle' })
   check(appearanceRes.status() === 200 && appearanceRes.headers()['x-picfast-skin'] === undefined, 'Admin /admin/appearance served by official shell (no X-PicFast-Skin)')
 
+  // Reproduce a configured package missing from the mounted skins directory.
+  const missingPage = await guest.context().newPage()
+  await missingPage.route('**/api/v1/admin/skins', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.data.active_skin = 'missing-test-skin'
+    json.data.items.forEach((skin) => { skin.active = false })
+    await route.fulfill({ response, json })
+  })
+  await missingPage.goto(BASE + '/admin/appearance')
+  const notice = await missingPage.getByTestId('skin-fallback').innerText()
+  check(notice.includes('missing-test-skin') &&
+    await missingPage.getByText(/^(当前使用|Active)$/).isVisible() &&
+    await missingPage.getByRole('button', { name: /恢复默认皮肤|Restore default skin/ }).isVisible(),
+    'Appearance distinguishes temporary fallback from the configured skin')
+  await missingPage.close()
+
   // Install all 8 curated themes through the remote registry cards
   for (let i = 0; i < 8; i++) {
     const btns = guest.locator('article div.px-4.pb-4 button', { hasText: /^安装$|^Install$/ })
@@ -542,21 +559,27 @@ async function main() {
   await guestCtx.close()
 
   const memberStorageState = await sharedMemberCtx.storageState()
-  // Fallback regression via an explicit single-route partial skin
+  // Fallback regression via an explicit partial skin
   {
     const tmpMini = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-mini-skin-'))
-    fs.writeFileSync(path.join(tmpMini, 'skin.yaml'), 'id: mini-home\nname: Mini Home\nversion: 1.0.0\nroutes: [home]\n')
+    fs.writeFileSync(path.join(tmpMini, 'skin.yaml'), 'id: mini-home\nname: Mini Home\nversion: 1.0.0\nroutes: [home, upload]\n')
     fs.writeFileSync(path.join(tmpMini, 'index.html'), '<!doctype html><html><head></head><body>mini-home-only</body></html>')
     const miniZip = path.join(tmpMini, 'mini.zip')
     fs.writeFileSync(miniZip, packDir(tmpMini))
     const fd = new FormData()
     fd.append('file', new Blob([fs.readFileSync(miniZip)], { type: 'application/zip' }), 'mini.zip')
     const ins = await fetch(BASE + '/api/v1/admin/skins/install', { method: 'POST', headers: { Authorization: 'Bearer ' + adminToken }, body: fd })
-    check(ins.status === 200, 'Installed partial skin mini-home (only home route) for fallback test')
+    check(ins.status === 200, 'Installed partial skin mini-home (home and upload) for fallback test')
     await setActiveSkin('mini-home')
     const fbRes = await pwRequest.newContext({ baseURL: BASE })
     const galHtml = await fbRes.get(BASE + '/gallery')
     check(galHtml.headers()['x-picfast-skin'] === 'default' && galHtml.headers()['x-picfast-skin-fallback'] === 'mini-home', 'Partial skin unimplemented route /gallery falls back to default with fallback header')
+    const fallbackPage = await sharedMemberCtx.newPage()
+    await fallbackPage.goto(BASE + '/gallery')
+    await fallbackPage.locator('nav a[href="/upload"]:visible').first().click()
+    await fallbackPage.getByText('mini-home-only').waitFor({ timeout: 5000 })
+    check(new URL(fallbackPage.url()).pathname === '/upload', 'Fallback links return to the selected skin on supported routes')
+    await fallbackPage.close()
     await fbRes.dispose()
     await setActiveSkin('default')
   }

@@ -33,6 +33,7 @@ type Boot struct {
 	AccentColor               string          `json:"accent_color"`
 	AmbientColor              bool            `json:"ambient_color"`
 	Skin                      string          `json:"skin"`
+	ExternalRoutes            []string        `json:"external_routes,omitempty"`
 	Route                     string          `json:"route"`
 	SkinAPI                   int             `json:"skin_api"`
 	Locale                    string          `json:"locale"`

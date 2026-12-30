@@ -132,6 +132,12 @@ export function AdminAppearancePage() {
     return () => window.removeEventListener('keydown', close)
   }, [selectedRegistry])
 
+  const installed = skinsData?.items ?? []
+  const configuredSkin = skinsData?.active_skin ?? 'default'
+  const fallback = configuredSkin !== 'default' &&
+    !installed.some((s) => s.id === configuredSkin && s.compatible) &&
+    installed.some((s) => s.id === 'default' && s.compatible)
+  const effectiveSkin = fallback ? 'default' : configuredSkin
   const registry = skinsData?.registry
   const registryHome = registry?.source.replace(/\/registry\.json.*$/, '/') || 'https://themes.picfast.dev/'
   const registryStyles = ['all', ...new Set((registry?.items ?? []).map((item) => item.style))]
@@ -194,7 +200,7 @@ export function AdminAppearancePage() {
           <p><span className="font-medium text-foreground/80">{t('skin.capabilitiesLabel')}:</span> {s.capabilities.map((c) => capLabels[c] || c).join(' · ')}</p>
         )}
         <a
-          href={`${'active' in s && s.active ? '/' : `/?preview_skin=${encodeURIComponent(s.id)}`}`}
+          href={`${s.id === effectiveSkin ? '/' : `/?preview_skin=${encodeURIComponent(s.id)}`}`}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-1 text-primary hover:underline"
@@ -233,22 +239,29 @@ export function AdminAppearancePage() {
             <p className="mt-1 text-xs text-muted-foreground">{t('skin.skinsSectionDesc')}</p>
           </div>
           {skinsData && skinsData.active_skin !== 'default' && (
-            <Button variant="outline" size="sm" onClick={() => void handleActivate('default')}>
+            <Button variant="outline" size="sm" disabled={!!busySkinId} onClick={() => void handleActivate('default')}>
               <RotateCcw className="mr-1.5 size-3.5" />
               {t('skin.restoreDefault')}
             </Button>
           )}
         </div>
 
+        {fallback && (
+          <p role="status" data-testid="skin-fallback" className="flex items-start gap-2 rounded-lg bg-muted p-3 text-sm">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            {t('skin.fallbackNotice', { id: configuredSkin })}
+          </p>
+        )}
+
         {skinsLoading ? (
           <LoadingState className="py-10" compact />
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {(skinsData?.items ?? []).map((s) => (
+            {installed.map((s) => (
               <div
                 key={s.id}
                 className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
-                  s.active ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20' : 'border-border/60 bg-background/60'
+                  s.id === effectiveSkin ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20' : 'border-border/60 bg-background/60'
                 }`}
               >
                 <div className="space-y-2">
@@ -260,7 +273,7 @@ export function AdminAppearancePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold">{s.name}</span>
                     <span className="text-xs text-muted-foreground">v{s.version}</span>
-                    {s.active && (
+                    {s.id === effectiveSkin && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
                         <Check className="size-3" />
                         {t('skin.activeBadge')}
@@ -281,17 +294,18 @@ export function AdminAppearancePage() {
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant={s.active ? 'outline' : 'default'}
-                    disabled={s.active || busySkinId === s.id}
-                    onClick={() => void handleActivate(s.id)}
-                  >
-                    {t('skin.useSkin')}
-                  </Button>
+                  {s.id !== effectiveSkin && (
+                    <Button
+                      size="sm"
+                      disabled={!s.compatible || !!busySkinId}
+                      onClick={() => void handleActivate(s.id)}
+                    >
+                      {t('skin.useSkin')}
+                    </Button>
+                  )}
                   {s.routes.includes('gallery') && (
                     <a
-                      href={`${s.active ? '/gallery' : `/gallery?preview_skin=${encodeURIComponent(s.id)}`}`}
+                      href={`${s.id === effectiveSkin ? '/gallery' : `/gallery?preview_skin=${encodeURIComponent(s.id)}`}`}
                       target="_blank"
                       rel="noreferrer"
                       className={buttonVariants({ size: 'sm', variant: 'outline' })}

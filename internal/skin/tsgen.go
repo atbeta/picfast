@@ -59,6 +59,9 @@ func tsType(rt reflect.Type) string {
 	case reflect.Int, reflect.Int64, reflect.Int32:
 		return "number"
 	case reflect.Slice:
+		if rt.Elem().Kind() == reflect.String {
+			return "string[]"
+		}
 		if rt.Elem() == reflect.TypeOf(OAuthProvider{}) {
 			return "Array<{ id: string; display_name: string }>"
 		}

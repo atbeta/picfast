@@ -204,6 +204,10 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 		t.Fatalf("expected fallback to default on /gallery, headers=%v body=%s", rec.Header(), rec.Body.String())
 	}
 
+	if !strings.Contains(rec.Body.String(), `"external_routes":["home"]`) {
+		t.Fatalf("fallback must send navigation for declared routes back to the server")
+	}
+
 	// Skin assets work and skin.yaml / dotfiles are blocked.
 	assetRec := doReq(env.Router, newJSONReq(t, http.MethodGet, "/skins/stained/style.css", nil))
 	if assetRec.Code != http.StatusOK || !strings.Contains(assetRec.Body.String(), "#123456") || assetRec.Header().Get("Cache-Control") != "no-cache" {
