@@ -35,16 +35,6 @@ func NewSkinAdminHandler(rt *SkinRuntime, settings *AdminSettingHandler) *SkinAd
 	return h
 }
 
-func (h *SkinAdminHandler) activeSkin() string {
-	_, app := h.settings.config.RuntimeSnapshot()
-	theme := parseThemeConfigMap(app.ThemeConfig)
-	id, _ := theme["skin"].(string)
-	if id == "" {
-		return skin.DefaultSkinID
-	}
-	return id
-}
-
 func (h *SkinAdminHandler) registryPayload() map[string]any {
 	source := h.registryURL
 	if source == "" {
@@ -99,7 +89,7 @@ func (h *SkinAdminHandler) listPayload() map[string]any {
 		"items":       h.runtime.ListSkins(),
 		"official":    h.runtime.OfficialPackages(),
 		"registry":    h.registryPayload(),
-		"active_skin": h.activeSkin(),
+		"active_skin": h.runtime.configuredSkinID(),
 		"skin_api":    skin.CurrentAPIVersion,
 	}
 }
@@ -286,7 +276,7 @@ func (h *SkinAdminHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wasActive := h.activeSkin() == id
+	wasActive := h.runtime.configuredSkinID() == id
 	if wasActive {
 		_, app := h.settings.config.RuntimeSnapshot()
 		theme := parseThemeConfigMap(app.ThemeConfig)

@@ -477,3 +477,43 @@ func TestSkinOGInjectionRespectsPrivacy(t *testing.T) {
 		t.Fatalf("private image API anonymous status = %d, want 404", privAPI.Code)
 	}
 }
+
+func TestRestoreConfiguredOfficialSkinOnStartup(t *testing.T) {
+	env, webDir, skinsDir := newSkinWebEnv(t)
+	env.Config.App.ThemeConfig = json.RawMessage(`{"skin":"pixel"}`)
+	packages := filepath.Join(webDir, "official-skins")
+	if err := os.Mkdir(packages, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"pixel", "bureau"} {
+		pkg := buildSkinZip(t, map[string]string{
+			"skin.yaml":  "id: " + id + "\nroutes: [gallery]\n",
+			"index.html": "<html><head></head><body>" + id + "</body></html>",
+			"style.css":  "body { color: red }",
+		})
+		if err := os.WriteFile(filepath.Join(packages, id+".zip"), pkg.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	restart := func() *handler.SkinRuntime {
+		return handler.NewSkinRuntime(env.Config, nil, webDir, nil)
+	}
+	rt := restart()
+	rec := doReq(http.HandlerFunc(rt.ServePage), newJSONReq(t, http.MethodGet, "/gallery", nil))
+	if rec.Header().Get("X-PicFast-Skin") != "pixel" || rec.Header().Get("X-PicFast-Skin-Fallback") != "" {
+		t.Fatalf("expected restored pixel gallery, got %v", rec.Header())
+	}
+	if items := rt.ListSkins(); len(items) != 2 || items[1]["id"] != "pixel" || items[1]["active"] != true || items[1]["builtin"] != false {
+		t.Fatalf("only the configured skin should be recovered: %+v", items)
+	}
+	asset := filepath.Join(skinsDir, "pixel", "style.css")
+	if err := os.WriteFile(asset, []byte("custom"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rt = restart()
+	rec = doReq(http.HandlerFunc(rt.ServeAsset), newJSONReq(t, http.MethodGet, "/skins/pixel/style.css", nil))
+	if rec.Body.String() != "custom" {
+		t.Fatalf("existing skin overwritten on restart: %s", rec.Body.String())
+	}
+}

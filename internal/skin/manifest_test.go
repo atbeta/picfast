@@ -107,3 +107,19 @@ func TestInstallZipRejectsUnsafeArchives(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreMissingZipRejectsInvalidPackages(t *testing.T) {
+	for _, manifest := range []string{"id: other", "id: pixel\nmin_skin_api: 99"} {
+		zipPath := buildZip(t, map[string]string{
+			"skin.yaml":  manifest + "\nroutes: [home]\n",
+			"index.html": "<html></html>",
+		})
+		dir := t.TempDir()
+		if _, err := RestoreMissingZip(zipPath, dir, "pixel"); err == nil {
+			t.Fatalf("unexpectedly restored %q", manifest)
+		}
+		if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+			t.Fatalf("unexpected installation: %v, %v", files, err)
+		}
+	}
+}

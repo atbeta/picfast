@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,13 +39,24 @@ func NewSkinRuntime(cfg *config.Config, db *sqlc.Queries, webDir string, fallbac
 	if skinsDir == "" {
 		skinsDir = filepath.Join("data", "skins")
 	}
-	return &SkinRuntime{
+	rt := &SkinRuntime{
 		cfg:      cfg,
 		db:       db,
 		webDir:   webDir,
 		skinsDir: skinsDir,
 		fallback: fallback,
 	}
+	// The database can outlive the skins volume after a redeploy. Recover
+	// only the configured package, never a preview or an unselected theme.
+	id := rt.configuredSkinID()
+	if zipPath := rt.officialZipPath(id); zipPath != "" {
+		if m, err := skin.RestoreMissingZip(zipPath, skinsDir, id); err != nil {
+			slog.Warn("could not restore configured official skin", "id", id, "error", err)
+		} else if m != nil {
+			slog.Info("restored missing official skin from bundled package", "id", id, "version", m.Version)
+		}
+	}
+	return rt
 }
 
 func (s *SkinRuntime) skinDir(id string) string {
@@ -199,17 +211,21 @@ func (s *SkinRuntime) resolvePreviewSkin(w http.ResponseWriter, r *http.Request)
 	return "", false
 }
 
-func (s *SkinRuntime) activeSkinID(r *http.Request) string {
+func (s *SkinRuntime) configuredSkinID() string {
 	_, app := s.cfg.RuntimeSnapshot()
 	theme := parseThemeConfigMap(app.ThemeConfig)
 	id, _ := theme["skin"].(string)
 	if id == "" {
 		id = skin.DefaultSkinID
 	}
+	return id
+}
+
+func (s *SkinRuntime) activeSkinID(r *http.Request) string {
 	if preview, ok := r.Context().Value(previewSkinContextKey{}).(string); ok && preview != "" {
 		return preview
 	}
-	return id
+	return s.configuredSkinID()
 }
 
 type previewSkinContextKey struct{}
@@ -292,12 +308,7 @@ func (s *SkinRuntime) ListSkins() []map[string]any {
 		out = append(out, item)
 	}
 
-	_, app := s.cfg.RuntimeSnapshot()
-	theme := parseThemeConfigMap(app.ThemeConfig)
-	activeID, _ := theme["skin"].(string)
-	if activeID == "" {
-		activeID = skin.DefaultSkinID
-	}
+	activeID := s.configuredSkinID()
 
 	if def := s.loadManifest(skin.DefaultSkinID); def != nil {
 		add(def, activeID == skin.DefaultSkinID)

@@ -291,6 +291,22 @@ func cleanZipEntryName(name string) (string, error) {
 // validates its manifest, and atomically swaps it into <skinsDir>/<id>.
 // It refuses to touch the built-in default skin (which lives outside skinsDir anyway).
 func InstallZip(zipPath, skinsDir string) (*Manifest, error) {
+	return installZip(zipPath, skinsDir, "")
+}
+
+// RestoreMissingZip recovers a configured skin from a bundled package on startup.
+// An existing installation, even an incomplete one, belongs to the administrator.
+func RestoreMissingZip(zipPath, skinsDir, id string) (*Manifest, error) {
+	if !IDPattern.MatchString(id) || id == DefaultSkinID {
+		return nil, fmt.Errorf("invalid skin to restore: %q", id)
+	}
+	if _, err := os.Lstat(filepath.Join(skinsDir, id)); !os.IsNotExist(err) {
+		return nil, err
+	}
+	return installZip(zipPath, skinsDir, id)
+}
+
+func installZip(zipPath, skinsDir, restoreID string) (*Manifest, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return nil, fmt.Errorf("invalid zip archive: %w", err)
@@ -388,6 +404,19 @@ func InstallZip(zipPath, skinsDir string) (*Manifest, error) {
 	}
 
 	dest := filepath.Join(skinsDir, m.ID)
+	if restoreID != "" {
+		if m.ID != restoreID {
+			return nil, fmt.Errorf("expected skin %q, got %q", restoreID, m.ID)
+		}
+		if ok, reason := m.Compatible(); !ok {
+			return nil, fmt.Errorf("incompatible skin: %s", reason)
+		}
+		// Never move aside an installation created during extraction.
+		if err := os.Rename(sourceDir, dest); err != nil {
+			return nil, err
+		}
+		return LoadDir(dest)
+	}
 	backup := filepath.Join(skinsDir, fmt.Sprintf(".backup-%s-%d", m.ID, time.Now().UnixNano()))
 	hadOld := false
 	if _, err := os.Stat(dest); err == nil {
