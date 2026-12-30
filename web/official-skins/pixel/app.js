@@ -253,6 +253,7 @@
     setTimeout(function () { layer.innerHTML = ''; }, 2300);
   }
 
+  // BEGIN shared account menu
   function bindAccountMenuOnce() {
     if (window._accMenuBound) return;
     window._accMenuBound = true;
@@ -278,9 +279,9 @@
     host.innerHTML = '';
     if (!user) {
       if (!state.sessionReady) {
-      host.appendChild(h('span', { 'aria-hidden': 'true', style: 'display:inline-block;width:88px;height:30px;border-radius:999px;background:rgba(127,127,127,0.12)' }));
-      return;
-    }
+        host.appendChild(h('span', { 'aria-hidden': 'true', style: 'display:inline-block;width:88px;height:30px;border-radius:999px;background:rgba(127,127,127,0.12)' }));
+        return;
+      }
       host.appendChild(h('a', { class: 'acc-login', href: '/login', text: t('navLogin') }));
       if (pf.boot && pf.boot.allow_registration) {
         host.appendChild(h('a', { class: 'acc-reg', href: '/register', text: t('navRegister') }));
@@ -289,7 +290,7 @@
     }
     var trigger = h('button', {
       class: 'acc-trigger', type: 'button', 'data-testid': 'account-trigger',
-      'aria-haspixelup': 'menu', 'aria-expanded': 'false',
+      'aria-haspopup': 'menu', 'aria-expanded': 'false',
       text: (user.name || user.email || 'Account') + ' ▾',
     });
     var adminLink = user.role === 'admin'
@@ -316,6 +317,7 @@
     });
     host.appendChild(h('div', { class: 'acc-menu-root' }, [trigger, panel]));
   }
+  // END shared account menu
 
   function buildNav() {
     var nav = document.getElementById('nav');

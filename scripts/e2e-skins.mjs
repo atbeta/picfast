@@ -267,7 +267,7 @@ async function main() {
   await bureauArticle.locator('button', { hasText: /查看详情|View details/ }).first().click()
   check(await guest.locator('[role="dialog"]').isVisible(), 'Registry detail drawer opens with package metadata')
   const drawerText = await guest.locator('[role="dialog"]').innerText()
-  check(drawerText.includes('SHA256') && drawerText.includes('1.0.1'), 'Registry drawer exposes version and package hash')
+  check(drawerText.includes('SHA256') && drawerText.includes(registryInitial.data.registry.items.find((item) => item.id === 'bureau').version), 'Registry drawer exposes version and package hash')
   await guest.locator('button[aria-label="关闭详情"], button[aria-label="Close details"]').click()
   await guest.fill('input[placeholder*="搜索主题"], input[placeholder*="Search themes"]', 'Bureau')
   check(await guest.locator('article').count() === 1, 'Registry search filters remote cards by text')
@@ -815,6 +815,7 @@ async function main() {
       const trig = ap.locator('[data-testid="account-trigger"]').first()
       await trig.waitFor({ state: 'visible', timeout: 10000 })
       await trig.click()
+      check(await trig.getAttribute('aria-haspopup') === 'menu', `[${sid}] account trigger announces its menu`)
       let adminVisible = true
       await ap.locator('[data-testid="admin-console-link"]:visible').first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => { adminVisible = false })
       const settingsInMenu = await ap.locator('a[href="/settings/account"]:visible').count()

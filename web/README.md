@@ -45,3 +45,7 @@ pnpm build
 pnpm lint
 pnpm exec tsc -b --pretty false
 ```
+
+## 官方皮肤共用菜单
+
+八套可选皮肤的账户菜单统一维护在 `scripts/account-menu.js`。修改后运行 `pnpm sync:menus`，将共用代码同步到各自的 `app.js`，确保单独复制皮肤目录也能在 Kit v1 上运行。`pnpm build` 会检查各套菜单是否同步。
