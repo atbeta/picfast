@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -39,24 +38,13 @@ func NewSkinRuntime(cfg *config.Config, db *sqlc.Queries, webDir string, fallbac
 	if skinsDir == "" {
 		skinsDir = filepath.Join("data", "skins")
 	}
-	rt := &SkinRuntime{
+	return &SkinRuntime{
 		cfg:      cfg,
 		db:       db,
 		webDir:   webDir,
 		skinsDir: skinsDir,
 		fallback: fallback,
 	}
-	// The database can outlive the skins volume after a redeploy. Recover
-	// only the configured package, never a preview or an unselected theme.
-	id := rt.configuredSkinID()
-	if zipPath := rt.officialZipPath(id); zipPath != "" {
-		if m, err := skin.RestoreMissingZip(zipPath, skinsDir, id); err != nil {
-			slog.Warn("could not restore configured official skin", "id", id, "error", err)
-		} else if m != nil {
-			slog.Info("restored missing official skin from bundled package", "id", id, "version", m.Version)
-		}
-	}
-	return rt
 }
 
 func (s *SkinRuntime) skinDir(id string) string {
