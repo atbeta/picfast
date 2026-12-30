@@ -33,10 +33,12 @@ export interface OfficialSkinPackage {
   download_url: string
   installed: boolean
   installed_version?: string
+  installed_newer?: boolean
   update_available: boolean
 }
 
 export interface RegistrySkinPackage {
+  newer_bundled_version?: string
   id: string
   name: string
   description: string
@@ -61,6 +63,7 @@ export interface RegistrySkinPackage {
   incompatible_reason?: string
   installed: boolean
   installed_version?: string
+  installed_newer?: boolean
   update_available: boolean
 }
 
@@ -100,8 +103,8 @@ export async function installSkinZip(file: File): Promise<SkinListResponse> {
   return res.data.data
 }
 
-export async function installRemoteSkin(id: string): Promise<SkinListResponse> {
-  const res = await api.post<ApiResponse<SkinListResponse>>('/admin/skins/install-remote', { id }, {
+export async function installCatalogSkin(id: string, source: 'remote' | 'official'): Promise<SkinListResponse> {
+  const res = await api.post<ApiResponse<SkinListResponse>>(`/admin/skins/install-${source}`, { id }, {
     timeout: 180000,
   })
   return res.data.data

@@ -152,9 +152,7 @@ func (s *SkinRuntime) OfficialPackages() []map[string]any {
 			}
 		}
 		if inst := s.loadManifest(m.ID); inst != nil {
-			item["installed"] = true
-			item["installed_version"] = inst.Version
-			item["update_available"] = inst.Version != m.Version
+			setInstalledVersion(item, m.Version, inst.Version)
 		}
 		out = append(out, item)
 	}

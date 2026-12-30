@@ -11,6 +11,7 @@ import (
 
 	"github.com/atbeta/picfast/internal/skin"
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/mod/semver"
 )
 
 type SkinAdminHandler struct {
@@ -35,7 +36,25 @@ func NewSkinAdminHandler(rt *SkinRuntime, settings *AdminSettingHandler) *SkinAd
 	return h
 }
 
-func (h *SkinAdminHandler) registryPayload() map[string]any {
+// Match both "1.2.3" and "v1.2.3". Legacy manifests may have arbitrary labels.
+func compareSkinVersions(a, b string) (int, bool) {
+	a = "v" + strings.TrimPrefix(a, "v")
+	b = "v" + strings.TrimPrefix(b, "v")
+	if !semver.IsValid(a) || !semver.IsValid(b) {
+		return 0, false
+	}
+	return semver.Compare(a, b), true
+}
+
+func setInstalledVersion(item map[string]any, available, installed string) {
+	cmp, valid := compareSkinVersions(available, installed)
+	item["installed"] = true
+	item["installed_version"] = installed
+	item["installed_newer"] = cmp < 0
+	item["update_available"] = cmp > 0 || (!valid && installed != available)
+}
+
+func (h *SkinAdminHandler) registryPayload(official []map[string]any) map[string]any {
 	source := h.registryURL
 	if source == "" {
 		source = skin.DefaultRegistryURL
@@ -58,6 +77,15 @@ func (h *SkinAdminHandler) registryPayload() map[string]any {
 	}
 	payload["available"] = true
 	payload["stale"] = stale
+	// Keep custom catalogs independent. The official site may lag a new build.
+	bundled := make(map[string]string)
+	if source == skin.DefaultRegistryURL {
+		for _, pkg := range official {
+			if pkg["compatible"] == true && (pkg["installed"] == false || pkg["update_available"] == true) {
+				bundled[pkg["id"].(string)] = pkg["version"].(string)
+			}
+		}
+	}
 	items := make([]map[string]any, 0, len(doc.Skins))
 	for _, item := range doc.Skins {
 		compatible := item.MinSkinAPI <= skin.CurrentAPIVersion && item.MaxSkinAPI >= skin.CurrentAPIVersion
@@ -74,9 +102,10 @@ func (h *SkinAdminHandler) registryPayload() map[string]any {
 			entry["incompatible_reason"] = "requires a different skin API version"
 		}
 		if installed := h.runtime.loadManifest(item.ID); installed != nil {
-			entry["installed"] = true
-			entry["installed_version"] = installed.Version
-			entry["update_available"] = installed.Version != item.Version
+			setInstalledVersion(entry, item.Version, installed.Version)
+		}
+		if cmp, _ := compareSkinVersions(bundled[item.ID], item.Version); cmp > 0 {
+			entry["newer_bundled_version"] = bundled[item.ID]
 		}
 		items = append(items, entry)
 	}
@@ -85,10 +114,11 @@ func (h *SkinAdminHandler) registryPayload() map[string]any {
 }
 
 func (h *SkinAdminHandler) listPayload() map[string]any {
+	official := h.runtime.OfficialPackages()
 	return map[string]any{
 		"items":       h.runtime.ListSkins(),
-		"official":    h.runtime.OfficialPackages(),
-		"registry":    h.registryPayload(),
+		"official":    official,
+		"registry":    h.registryPayload(official),
 		"active_skin": h.runtime.configuredSkinID(),
 		"skin_api":    skin.CurrentAPIVersion,
 	}

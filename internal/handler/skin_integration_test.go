@@ -391,8 +391,8 @@ func TestOfficialSkinPackageParityWithThirdParty(t *testing.T) {
 		t.Fatalf("reinstalling official skin via zip must succeed: %d %s", res.code, res.body)
 	}
 	s = parseList()
-	if s.popPkg["update_available"] != true {
-		t.Fatalf("expected update_available when zip version differs from official package")
+	if s.popPkg["update_available"] != false || s.popPkg["installed_newer"] != true {
+		t.Fatalf("older official package offered as an update: %+v", s.popPkg)
 	}
 
 	// Delete installed official skin just like third-party, auto-reset active skin.

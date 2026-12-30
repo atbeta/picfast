@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadingState } from '@/components/page-states'
 import { extractErrorMessage } from '@/lib/error-handler'
 import { getAdminSettings, updateAdminSettings } from '@/lib/admin-api'
-import { listSkins, activateSkin, installSkinZip, installRemoteSkin, refreshSkinRegistry, deleteSkin, type SkinInfo, type RegistrySkinPackage } from '@/lib/skin-api'
+import { listSkins, activateSkin, installSkinZip, installCatalogSkin, refreshSkinRegistry, deleteSkin, type SkinInfo, type RegistrySkinPackage } from '@/lib/skin-api'
 import type { ThemeMode } from '@/lib/theme-config'
 
 export function AdminAppearancePage() {
@@ -28,7 +28,7 @@ export function AdminAppearancePage() {
   const [savingTheme, setSavingTheme] = useState(false)
   const [registryQuery, setRegistryQuery] = useState('')
   const [registryStyle, setRegistryStyle] = useState('all')
-  const [selectedRegistry, setSelectedRegistry] = useState<RegistrySkinPackage | null>(null)
+  const [selectedRegistryId, setSelectedRegistryId] = useState<string | null>(null)
   const [refreshingRegistry, setRefreshingRegistry] = useState(false)
 
   const { data: skinsData, isLoading: skinsLoading } = useQuery({
@@ -97,10 +97,10 @@ export function AdminAppearancePage() {
     }
   }
 
-  const handleInstallRemote = async (id: string) => {
+  const handleCatalogInstall = async (id: string, source: 'remote' | 'official') => {
     setInstallingRegistryId(id)
     try {
-      await installRemoteSkin(id)
+      await installCatalogSkin(id, source)
       toast.success(t('skin.registryInstallSuccess'))
       await invalidateTheme()
     } catch (err) {
@@ -123,10 +123,11 @@ export function AdminAppearancePage() {
     }
   }
 
+  const selectedRegistry = skinsData?.registry?.items.find((item) => item.id === selectedRegistryId)
   useEffect(() => {
     if (!selectedRegistry) return
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectedRegistry(null)
+      if (event.key === 'Escape') setSelectedRegistryId(null)
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
@@ -147,6 +148,30 @@ export function AdminAppearancePage() {
     if (!query) return true
     return [item.name, item.tagline, item.description, ...item.tags].join(' ').toLowerCase().includes(query)
   })
+
+  const renderCatalogInstall = (item: RegistrySkinPackage, inDetails = false) => {
+    // The drawer describes the remote archive and its SHA256. Only the card
+    // offers the bundled alternative, explicitly labelled with its version.
+    const bundled = inDetails ? undefined : item.newer_bundled_version
+    const busy = installingRegistryId === item.id
+    const disabled = busy || (!bundled && (!item.compatible || item.installed_newer))
+    let label = t('skin.registryInstall')
+    if (busy) label = t('skin.installing')
+    else if (bundled) label = t('skin.installBundled', { version: bundled })
+    else if (item.installed_newer) label = t('skin.installedNewer')
+    else if (item.update_available) label = t('skin.updateTo', { version: item.version })
+    else if (item.installed) label = t('skin.reinstall')
+    return (
+      <Button
+        size={inDetails ? 'default' : 'sm'}
+        variant={inDetails || bundled || item.update_available ? 'default' : 'outline'}
+        disabled={disabled}
+        onClick={() => void handleCatalogInstall(item.id, bundled ? 'official' : 'remote')}
+      >
+        {label}
+      </Button>
+    )
+  }
 
   const handleSaveTheme = async () => {
     setSavingTheme(true)
@@ -394,7 +419,7 @@ export function AdminAppearancePage() {
         <div className="grid gap-4 md:grid-cols-2">
           {filteredRegistry.map((item) => (
             <article key={item.id} className="overflow-hidden rounded-xl border border-border/60 bg-background/60">
-              <button type="button" className="block w-full text-left" onClick={() => setSelectedRegistry(item)}>
+              <button type="button" className="block w-full text-left" onClick={() => setSelectedRegistryId(item.id)}>
                 {item.preview_url && <img src={item.preview_url} alt={item.name} loading="lazy" className="aspect-[8/5] w-full border-b border-border/50 object-cover object-top" />}
                 <div className="space-y-2 p-4">
                   <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -409,10 +434,8 @@ export function AdminAppearancePage() {
                 </div>
               </button>
               <div className="flex flex-wrap gap-2 px-4 pb-4">
-                <Button size="sm" variant={item.update_available ? 'default' : 'outline'} disabled={installingRegistryId === item.id || !item.compatible} onClick={() => void handleInstallRemote(item.id)}>
-                  {installingRegistryId === item.id ? t('skin.installing') : item.update_available ? t('skin.updateTo', { version: item.version }) : item.installed ? t('skin.reinstall') : t('skin.registryInstall')}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => setSelectedRegistry(item)}>{t('skin.detailsToggle')}</Button>
+                {renderCatalogInstall(item)}
+                <Button size="sm" variant="outline" onClick={() => setSelectedRegistryId(item.id)}>{t('skin.detailsToggle')}</Button>
               </div>
             </article>
           ))}
@@ -489,7 +512,7 @@ export function AdminAppearancePage() {
       </section>
 
       {selectedRegistry && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/40" role="presentation" onClick={() => setSelectedRegistry(null)}>
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/40" role="presentation" onClick={() => setSelectedRegistryId(null)}>
           <aside
             role="dialog"
             aria-modal="true"
@@ -503,7 +526,7 @@ export function AdminAppearancePage() {
                 <h2 className="mt-1 text-2xl font-bold tracking-tight">{selectedRegistry.name}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{selectedRegistry.tagline}</p>
               </div>
-              <Button variant="ghost" size="icon" aria-label={t('skin.registryClose')} onClick={() => setSelectedRegistry(null)}>
+              <Button variant="ghost" size="icon" aria-label={t('skin.registryClose')} onClick={() => setSelectedRegistryId(null)}>
                 <X className="size-4" />
               </Button>
             </div>
@@ -517,9 +540,7 @@ export function AdminAppearancePage() {
               <div className="flex items-start justify-between gap-4"><dt className="text-muted-foreground">{t('skin.registryPackageHash')}</dt><dd className="break-all text-right font-mono text-[10px]">{selectedRegistry.sha256}</dd></div>
             </dl>
             <div className="mt-5 flex flex-wrap gap-2">
-              <Button disabled={installingRegistryId === selectedRegistry.id || !selectedRegistry.compatible} onClick={() => void handleInstallRemote(selectedRegistry.id)}>
-                {installingRegistryId === selectedRegistry.id ? t('skin.installing') : selectedRegistry.update_available ? t('skin.updateTo', { version: selectedRegistry.version }) : selectedRegistry.installed ? t('skin.reinstall') : t('skin.registryInstall')}
-              </Button>
+              {renderCatalogInstall(selectedRegistry, true)}
               <a href={selectedRegistry.detail_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline' })}>
                 <ExternalLink className="mr-1.5 size-3.5" />
                 {t('skin.registryThemeSite')}

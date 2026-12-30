@@ -240,6 +240,10 @@ async function main() {
     const json = await response.json()
     json.data.active_skin = 'missing-test-skin'
     json.data.items.forEach((skin) => { skin.active = false })
+    const pixel = json.data.registry.items.find((item) => item.id === 'pixel')
+    Object.assign(pixel, { installed: true, installed_newer: true, installed_version: '2.0.0' })
+    const bureau = json.data.registry.items.find((item) => item.id === 'bureau')
+    bureau.newer_bundled_version = '2.0.0'
     await route.fulfill({ response, json })
   })
   await missingPage.goto(BASE + '/admin/appearance')
@@ -248,6 +252,10 @@ async function main() {
     await missingPage.getByText(/^(当前使用|Active)$/).isVisible() &&
     await missingPage.getByRole('button', { name: /恢复默认皮肤|Restore default skin/ }).isVisible(),
     'Appearance distinguishes temporary fallback from the configured skin')
+  const newerInstalled = missingPage.getByRole('button', { name: /已安装更高版本|Newer version installed/ })
+  const bundled = missingPage.getByRole('button', { name: /安装随附版本 v2.0.0|Install bundled v2.0.0/ })
+  check(await newerInstalled.isDisabled() && await bundled.isEnabled(),
+    'Registry protects newer installs and identifies newer bundled packages')
   await missingPage.close()
 
   // Install all 8 curated themes through the remote registry cards
