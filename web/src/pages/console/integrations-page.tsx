@@ -91,8 +91,8 @@ export function IntegrationsPage() {
 }`,
     flatPicgo: `{
   "picBed": {
-    "uploader": "picgo-plugin-web-uploader",
-    "picgo-plugin-web-uploader": {
+    "uploader": "web-uploader",
+    "web-uploader": {
       "url": "${apiURL}/api/v1/flat/upload",
       "paramName": "file",
       "jsonPath": "url",
