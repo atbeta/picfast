@@ -78,6 +78,15 @@ func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
+		// Serialize the last reference transition with reuse and publication.
+		if err := q.LockImageContent(ctx, img.Md5); err != nil {
+			return err
+		}
+		if img.StoredObjectID.Valid {
+			if err := q.RetireStoredObject(ctx, img.StoredObjectID.Int64); err != nil {
+				return err
+			}
+		}
 		if img.UserID.Valid {
 			if err := q.DecrementUserImageNum(ctx, img.UserID.Int64); err != nil {
 				return err

@@ -12,15 +12,18 @@ import (
 	"github.com/atbeta/picfast/internal/domain"
 	"github.com/qiniu/go-sdk/v7/auth"
 	qiniustorage "github.com/qiniu/go-sdk/v7/storage"
+	"github.com/qiniu/go-sdk/v7/storagev2/apis"
+	httpclient "github.com/qiniu/go-sdk/v7/storagev2/http_client"
 )
 
 type KodoStorage struct {
-	mac      *auth.Credentials
-	uploader *qiniustorage.FormUploader
-	manager  *qiniustorage.BucketManager
-	bucket   string
-	domain   string
-	private  bool
+	mac       *auth.Credentials
+	uploader  *qiniustorage.FormUploader
+	manager   *qiniustorage.BucketManager
+	deleteAPI *apis.Storage
+	bucket    string
+	domain    string
+	private   bool
 }
 
 func init() {
@@ -58,13 +61,18 @@ func NewKodoStorage(cfg json.RawMessage) (*KodoStorage, error) {
 		region, _ := qiniustorage.GetRegionByID(qiniustorage.RegionID(c.Zone))
 		qcfg.Zone = &region
 	}
+	opts := httpclient.Options{Credentials: mac}
+	if region := qcfg.GetRegion(); region != nil {
+		opts.Regions = region
+	}
 	return &KodoStorage{
-		mac:      mac,
-		uploader: qiniustorage.NewFormUploader(&qcfg),
-		manager:  qiniustorage.NewBucketManager(mac, &qcfg),
-		bucket:   c.Bucket,
-		domain:   c.Domain,
-		private:  c.Private,
+		deleteAPI: apis.NewStorage(&opts),
+		mac:       mac,
+		uploader:  qiniustorage.NewFormUploader(&qcfg),
+		manager:   qiniustorage.NewBucketManager(mac, &qcfg),
+		bucket:    c.Bucket,
+		domain:    c.Domain,
+		private:   c.Private,
 	}, nil
 }
 
@@ -91,7 +99,9 @@ func (s *KodoStorage) Read(ctx context.Context, path string) ([]byte, error) {
 }
 
 func (s *KodoStorage) Delete(ctx context.Context, path string) error {
-	return s.manager.Delete(s.bucket, path)
+	// BucketManager.Delete discards the caller's deadline.
+	_, err := s.deleteAPI.DeleteObject(ctx, &apis.DeleteObjectRequest{Entry: s.bucket + ":" + path}, nil)
+	return err
 }
 
 func (s *KodoStorage) URL(pathname string) string {

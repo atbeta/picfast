@@ -60,3 +60,22 @@ func TestBackupWriterAndInspectArchive(t *testing.T) {
 		t.Fatalf("VerifiedCount = %d, want 2", inspect.VerifiedCount)
 	}
 }
+
+func TestBackupSharesOnlyConfirmedStoredObjects(t *testing.T) {
+	strategy, first, second := int64(1), int64(17), int64(18)
+	source := InventoryItem{ImageID: 1, Key: "first", StrategyID: &strategy, StrategyType: "local", ObjectPath: "a.png", MD5: "same", StoredObjectID: &first}
+	shared := source
+	shared.ImageID, shared.Key = 2, "shared"
+	other := source
+	other.ImageID, other.Key, other.ObjectPath, other.StoredObjectID = 3, "other", "b.png", &second
+	legacy := other
+	legacy.ImageID, legacy.Key, legacy.StoredObjectID = 4, "legacy", nil
+	writer := BackupWriter{StorageFactory: fakeStorageFactory{store: fakeStorage{data: []byte("png")}}}
+	entries, checksums, _, _, err := writer.writeObjects(t.Context(), t.TempDir(), []InventoryItem{source, shared, other, legacy}, BackupOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checksums) != 3 || len(entries) != 4 || entries[0].ArchivePath != entries[1].ArchivePath || entries[0].ArchivePath == entries[2].ArchivePath || entries[2].ArchivePath == entries[3].ArchivePath {
+		t.Fatalf("incorrect archive grouping: %+v", entries)
+	}
+}

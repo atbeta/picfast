@@ -17,19 +17,20 @@ import (
 )
 
 type ObjectManifestEntry struct {
-	ImageID      int64     `json:"image_id"`
-	Key          string    `json:"key"`
-	StrategyID   *int64    `json:"strategy_id,omitempty"`
-	StrategyName string    `json:"strategy_name,omitempty"`
-	StrategyType string    `json:"strategy_type,omitempty"`
-	ObjectPath   string    `json:"object_path"`
-	ArchivePath  string    `json:"archive_path,omitempty"`
-	SizeBytes    int64     `json:"size_bytes"`
-	MimeType     string    `json:"mimetype"`
-	Extension    string    `json:"extension"`
-	MD5          string    `json:"md5"`
-	SHA1         string    `json:"sha1"`
-	CreatedAt    time.Time `json:"created_at"`
+	ImageID        int64     `json:"image_id"`
+	StoredObjectID *int64    `json:"stored_object_id,omitempty"`
+	Key            string    `json:"key"`
+	StrategyID     *int64    `json:"strategy_id,omitempty"`
+	StrategyName   string    `json:"strategy_name,omitempty"`
+	StrategyType   string    `json:"strategy_type,omitempty"`
+	ObjectPath     string    `json:"object_path"`
+	ArchivePath    string    `json:"archive_path,omitempty"`
+	SizeBytes      int64     `json:"size_bytes"`
+	MimeType       string    `json:"mimetype"`
+	Extension      string    `json:"extension"`
+	MD5            string    `json:"md5"`
+	SHA1           string    `json:"sha1"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type ChecksumEntry struct {
@@ -133,25 +134,27 @@ func (w BackupWriter) writeObjects(ctx context.Context, objectsDir string, items
 	checksums := make([]ChecksumEntry, 0, len(items))
 	var totalBytes int64
 	var warnings []string
-	writtenMD5 := make(map[string]string)
+	// Only coalesce confirmed references to the same physical generation.
+	writtenObjects := make(map[int64]string)
 
 	for _, item := range items {
 		entry := ObjectManifestEntry{
-			ImageID:      item.ImageID,
-			Key:          item.Key,
-			StrategyID:   item.StrategyID,
-			StrategyName: item.StrategyName,
-			StrategyType: item.StrategyType,
-			ObjectPath:   item.ObjectPath,
-			SizeBytes:    item.SizeBytes,
-			MimeType:     item.MimeType,
-			Extension:    item.Extension,
-			MD5:          item.MD5,
-			SHA1:         item.SHA1,
-			CreatedAt:    item.CreatedAt,
+			ImageID:        item.ImageID,
+			StoredObjectID: item.StoredObjectID,
+			Key:            item.Key,
+			StrategyID:     item.StrategyID,
+			StrategyName:   item.StrategyName,
+			StrategyType:   item.StrategyType,
+			ObjectPath:     item.ObjectPath,
+			SizeBytes:      item.SizeBytes,
+			MimeType:       item.MimeType,
+			Extension:      item.Extension,
+			MD5:            item.MD5,
+			SHA1:           item.SHA1,
+			CreatedAt:      item.CreatedAt,
 		}
-		if item.MD5 != "" {
-			if archivePath, ok := writtenMD5[item.MD5]; ok {
+		if item.StoredObjectID != nil {
+			if archivePath, ok := writtenObjects[*item.StoredObjectID]; ok {
 				entry.ArchivePath = archivePath
 				manifest = append(manifest, entry)
 				continue
@@ -204,8 +207,8 @@ func (w BackupWriter) writeObjects(ctx context.Context, objectsDir string, items
 		}
 		totalBytes += int64(len(data))
 		entry.ArchivePath = archivePath
-		if item.MD5 != "" {
-			writtenMD5[item.MD5] = archivePath
+		if item.StoredObjectID != nil {
+			writtenObjects[*item.StoredObjectID] = archivePath
 		}
 		manifest = append(manifest, entry)
 		checksums = append(checksums, checksum)

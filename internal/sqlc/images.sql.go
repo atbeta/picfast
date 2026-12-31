@@ -155,32 +155,34 @@ func (q *Queries) CountImagesInWindowByIP(ctx context.Context, arg CountImagesIn
 }
 
 const createImage = `-- name: CreateImage :one
-INSERT INTO images (user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, uploaded_ip, expires_at, exif_data, phash)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
-RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text
+INSERT INTO images (user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, uploaded_ip, expires_at, exif_data, phash, stored_object_id, id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, COALESCE($22::bigint, nextval('images_id_seq')))
+RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id
 `
 
 type CreateImageParams struct {
-	UserID     pgtype.Int8        `json:"user_id"`
-	AlbumID    pgtype.Int8        `json:"album_id"`
-	GroupID    pgtype.Int8        `json:"group_id"`
-	StrategyID pgtype.Int8        `json:"strategy_id"`
-	Key        string             `json:"key"`
-	Path       string             `json:"path"`
-	Name       string             `json:"name"`
-	OriginName string             `json:"origin_name"`
-	SizeBytes  int64              `json:"size_bytes"`
-	Mimetype   string             `json:"mimetype"`
-	Extension  string             `json:"extension"`
-	Md5        string             `json:"md5"`
-	Sha1       string             `json:"sha1"`
-	Width      int32              `json:"width"`
-	Height     int32              `json:"height"`
-	Permission int16              `json:"permission"`
-	UploadedIp string             `json:"uploaded_ip"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	ExifData   []byte             `json:"exif_data"`
-	Phash      pgtype.Int8        `json:"phash"`
+	UserID         pgtype.Int8        `json:"user_id"`
+	AlbumID        pgtype.Int8        `json:"album_id"`
+	GroupID        pgtype.Int8        `json:"group_id"`
+	StrategyID     pgtype.Int8        `json:"strategy_id"`
+	Key            string             `json:"key"`
+	Path           string             `json:"path"`
+	Name           string             `json:"name"`
+	OriginName     string             `json:"origin_name"`
+	SizeBytes      int64              `json:"size_bytes"`
+	Mimetype       string             `json:"mimetype"`
+	Extension      string             `json:"extension"`
+	Md5            string             `json:"md5"`
+	Sha1           string             `json:"sha1"`
+	Width          int32              `json:"width"`
+	Height         int32              `json:"height"`
+	Permission     int16              `json:"permission"`
+	UploadedIp     string             `json:"uploaded_ip"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	ExifData       []byte             `json:"exif_data"`
+	Phash          pgtype.Int8        `json:"phash"`
+	StoredObjectID pgtype.Int8        `json:"stored_object_id"`
+	ReservedID     pgtype.Int8        `json:"reserved_id"`
 }
 
 func (q *Queries) CreateImage(ctx context.Context, arg CreateImageParams) (Image, error) {
@@ -205,6 +207,8 @@ func (q *Queries) CreateImage(ctx context.Context, arg CreateImageParams) (Image
 		arg.ExpiresAt,
 		arg.ExifData,
 		arg.Phash,
+		arg.StoredObjectID,
+		arg.ReservedID,
 	)
 	var i Image
 	err := row.Scan(
@@ -234,12 +238,13 @@ func (q *Queries) CreateImage(ctx context.Context, arg CreateImageParams) (Image
 		&i.ExifData,
 		&i.Phash,
 		&i.OcrText,
+		&i.StoredObjectID,
 	)
 	return i, err
 }
 
 const deleteImage = `-- name: DeleteImage :one
-DELETE FROM images WHERE id = $1 RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text
+DELETE FROM images WHERE id = $1 RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id
 `
 
 func (q *Queries) DeleteImage(ctx context.Context, id int64) (Image, error) {
@@ -272,6 +277,7 @@ func (q *Queries) DeleteImage(ctx context.Context, id int64) (Image, error) {
 		&i.ExifData,
 		&i.Phash,
 		&i.OcrText,
+		&i.StoredObjectID,
 	)
 	return i, err
 }
@@ -285,54 +291,8 @@ func (q *Queries) DeleteImageByKey(ctx context.Context, key string) error {
 	return err
 }
 
-const findDuplicateImage = `-- name: FindDuplicateImage :one
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images
-WHERE strategy_id = $1 AND md5 = $2 AND sha1 = $3
-LIMIT 1 FOR KEY SHARE
-`
-
-type FindDuplicateImageParams struct {
-	StrategyID pgtype.Int8 `json:"strategy_id"`
-	Md5        string      `json:"md5"`
-	Sha1       string      `json:"sha1"`
-}
-
-func (q *Queries) FindDuplicateImage(ctx context.Context, arg FindDuplicateImageParams) (Image, error) {
-	row := q.db.QueryRow(ctx, findDuplicateImage, arg.StrategyID, arg.Md5, arg.Sha1)
-	var i Image
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.AlbumID,
-		&i.GroupID,
-		&i.StrategyID,
-		&i.Key,
-		&i.Path,
-		&i.Name,
-		&i.OriginName,
-		&i.SizeBytes,
-		&i.Mimetype,
-		&i.Extension,
-		&i.Md5,
-		&i.Sha1,
-		&i.Width,
-		&i.Height,
-		&i.Permission,
-		&i.IsUnhealthy,
-		&i.UploadedIp,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ModerationStatus,
-		&i.ExpiresAt,
-		&i.ExifData,
-		&i.Phash,
-		&i.OcrText,
-	)
-	return i, err
-}
-
 const getExpiredImages = `-- name: GetExpiredImages :many
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images
+SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id FROM images
 WHERE expires_at IS NOT NULL AND expires_at <= NOW()
 ORDER BY expires_at ASC
 LIMIT $1
@@ -374,6 +334,7 @@ func (q *Queries) GetExpiredImages(ctx context.Context, limit int32) ([]Image, e
 			&i.ExifData,
 			&i.Phash,
 			&i.OcrText,
+			&i.StoredObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -397,7 +358,7 @@ func (q *Queries) GetGuestUsedCapacity(ctx context.Context) (int64, error) {
 }
 
 const getImageByID = `-- name: GetImageByID :one
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images WHERE id = $1
+SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id FROM images WHERE id = $1
 `
 
 func (q *Queries) GetImageByID(ctx context.Context, id int64) (Image, error) {
@@ -430,12 +391,13 @@ func (q *Queries) GetImageByID(ctx context.Context, id int64) (Image, error) {
 		&i.ExifData,
 		&i.Phash,
 		&i.OcrText,
+		&i.StoredObjectID,
 	)
 	return i, err
 }
 
 const getImageByKey = `-- name: GetImageByKey :one
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images WHERE key = $1
+SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id FROM images WHERE key = $1
 `
 
 func (q *Queries) GetImageByKey(ctx context.Context, key string) (Image, error) {
@@ -468,12 +430,13 @@ func (q *Queries) GetImageByKey(ctx context.Context, key string) (Image, error) 
 		&i.ExifData,
 		&i.Phash,
 		&i.OcrText,
+		&i.StoredObjectID,
 	)
 	return i, err
 }
 
 const getImageByKeyForUpdate = `-- name: GetImageByKeyForUpdate :one
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images WHERE key = $1 FOR UPDATE
+SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id FROM images WHERE key = $1 FOR UPDATE
 `
 
 func (q *Queries) GetImageByKeyForUpdate(ctx context.Context, key string) (Image, error) {
@@ -506,12 +469,13 @@ func (q *Queries) GetImageByKeyForUpdate(ctx context.Context, key string) (Image
 		&i.ExifData,
 		&i.Phash,
 		&i.OcrText,
+		&i.StoredObjectID,
 	)
 	return i, err
 }
 
 const getImagesByMD5 = `-- name: GetImagesByMD5 :many
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images WHERE md5 = $1
+SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id FROM images WHERE md5 = $1
 `
 
 func (q *Queries) GetImagesByMD5(ctx context.Context, md5 string) ([]Image, error) {
@@ -550,6 +514,7 @@ func (q *Queries) GetImagesByMD5(ctx context.Context, md5 string) ([]Image, erro
 			&i.ExifData,
 			&i.Phash,
 			&i.OcrText,
+			&i.StoredObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -562,7 +527,7 @@ func (q *Queries) GetImagesByMD5(ctx context.Context, md5 string) ([]Image, erro
 }
 
 const getImagesForPHashRecalc = `-- name: GetImagesForPHashRecalc :many
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images WHERE id > $1 ORDER BY id LIMIT $2
+SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id FROM images WHERE id > $1 ORDER BY id LIMIT $2
 `
 
 type GetImagesForPHashRecalcParams struct {
@@ -606,6 +571,7 @@ func (q *Queries) GetImagesForPHashRecalc(ctx context.Context, arg GetImagesForP
 			&i.ExifData,
 			&i.Phash,
 			&i.OcrText,
+			&i.StoredObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -629,7 +595,7 @@ func (q *Queries) GetMaxImageID(ctx context.Context) (int64, error) {
 }
 
 const listAllImages = `-- name: ListAllImages :many
-SELECT images.id, images.user_id, images.album_id, images.group_id, images.strategy_id, images.key, images.path, images.name, images.origin_name, images.size_bytes, images.mimetype, images.extension, images.md5, images.sha1, images.width, images.height, images.permission, images.is_unhealthy, images.uploaded_ip, images.created_at, images.updated_at, images.moderation_status, images.expires_at, images.exif_data, images.phash, images.ocr_text, users.email as user_email FROM images
+SELECT images.id, images.user_id, images.album_id, images.group_id, images.strategy_id, images.key, images.path, images.name, images.origin_name, images.size_bytes, images.mimetype, images.extension, images.md5, images.sha1, images.width, images.height, images.permission, images.is_unhealthy, images.uploaded_ip, images.created_at, images.updated_at, images.moderation_status, images.expires_at, images.exif_data, images.phash, images.ocr_text, images.stored_object_id, users.email as user_email FROM images
 LEFT JOIN users ON images.user_id = users.id
 WHERE ($3::text IS NULL OR images.origin_name ILIKE '%' || $3 || '%')
   AND ($4::text IS NULL OR users.email ILIKE '%' || $4 || '%')
@@ -679,6 +645,7 @@ type ListAllImagesRow struct {
 	ExifData         []byte             `json:"exif_data"`
 	Phash            pgtype.Int8        `json:"phash"`
 	OcrText          string             `json:"ocr_text"`
+	StoredObjectID   pgtype.Int8        `json:"stored_object_id"`
 	UserEmail        pgtype.Text        `json:"user_email"`
 }
 
@@ -727,6 +694,7 @@ func (q *Queries) ListAllImages(ctx context.Context, arg ListAllImagesParams) ([
 			&i.ExifData,
 			&i.Phash,
 			&i.OcrText,
+			&i.StoredObjectID,
 			&i.UserEmail,
 		); err != nil {
 			return nil, err
@@ -741,7 +709,7 @@ func (q *Queries) ListAllImages(ctx context.Context, arg ListAllImagesParams) ([
 
 const listImagesByUser = `-- name: ListImagesByUser :many
 SELECT
-    images.id, images.user_id, images.album_id, images.group_id, images.strategy_id, images.key, images.path, images.name, images.origin_name, images.size_bytes, images.mimetype, images.extension, images.md5, images.sha1, images.width, images.height, images.permission, images.is_unhealthy, images.uploaded_ip, images.created_at, images.updated_at, images.moderation_status, images.expires_at, images.exif_data, images.phash, images.ocr_text,
+    images.id, images.user_id, images.album_id, images.group_id, images.strategy_id, images.key, images.path, images.name, images.origin_name, images.size_bytes, images.mimetype, images.extension, images.md5, images.sha1, images.width, images.height, images.permission, images.is_unhealthy, images.uploaded_ip, images.created_at, images.updated_at, images.moderation_status, images.expires_at, images.exif_data, images.phash, images.ocr_text, images.stored_object_id,
     strategies.name as strategy_name,
     strategies.strategy_type as strategy_type
 FROM images
@@ -798,6 +766,7 @@ type ListImagesByUserRow struct {
 	ExifData         []byte             `json:"exif_data"`
 	Phash            pgtype.Int8        `json:"phash"`
 	OcrText          string             `json:"ocr_text"`
+	StoredObjectID   pgtype.Int8        `json:"stored_object_id"`
 	StrategyName     pgtype.Text        `json:"strategy_name"`
 	StrategyType     pgtype.Text        `json:"strategy_type"`
 }
@@ -849,6 +818,7 @@ func (q *Queries) ListImagesByUser(ctx context.Context, arg ListImagesByUserPara
 			&i.ExifData,
 			&i.Phash,
 			&i.OcrText,
+			&i.StoredObjectID,
 			&i.StrategyName,
 			&i.StrategyType,
 		); err != nil {
@@ -877,7 +847,7 @@ UPDATE images SET
     permission = $3,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text
+RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id
 `
 
 type UpdateImageParams struct {
@@ -916,6 +886,7 @@ func (q *Queries) UpdateImage(ctx context.Context, arg UpdateImageParams) (Image
 		&i.ExifData,
 		&i.Phash,
 		&i.OcrText,
+		&i.StoredObjectID,
 	)
 	return i, err
 }

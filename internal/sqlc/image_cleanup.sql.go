@@ -7,14 +7,17 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const claimImageCleanup = `-- name: ClaimImageCleanup :one
-SELECT image_id, strategy_id, target_digest, path, name, md5, attempts, next_attempt_at, created_at FROM image_cleanup_jobs
-WHERE image_id = $1 AND next_attempt_at <= NOW()
-FOR UPDATE SKIP LOCKED
+UPDATE image_cleanup_jobs SET lease_until = clock_timestamp() + interval '1 minute'
+WHERE image_id IN (SELECT j.image_id FROM image_cleanup_jobs j
+    WHERE j.image_id = $1 AND next_attempt_at <= NOW() AND lease_until <= NOW()
+    FOR UPDATE SKIP LOCKED)
+RETURNING image_id, strategy_id, target_digest, path, name, md5, attempts, next_attempt_at, created_at, stored_object_id, lease_until
 `
 
 func (q *Queries) ClaimImageCleanup(ctx context.Context, imageID int64) (ImageCleanupJob, error) {
@@ -30,21 +33,33 @@ func (q *Queries) ClaimImageCleanup(ctx context.Context, imageID int64) (ImageCl
 		&i.Attempts,
 		&i.NextAttemptAt,
 		&i.CreatedAt,
+		&i.StoredObjectID,
+		&i.LeaseUntil,
 	)
 	return i, err
 }
 
-const completeImageCleanup = `-- name: CompleteImageCleanup :exec
-DELETE FROM image_cleanup_jobs WHERE image_id = $1
+const completeImageCleanup = `-- name: CompleteImageCleanup :execrows
+DELETE FROM image_cleanup_jobs WHERE image_id = $1 AND lease_until = $2
 `
 
-func (q *Queries) CompleteImageCleanup(ctx context.Context, imageID int64) error {
-	_, err := q.db.Exec(ctx, completeImageCleanup, imageID)
-	return err
+type CompleteImageCleanupParams struct {
+	ImageID    int64     `json:"image_id"`
+	LeaseUntil time.Time `json:"lease_until"`
+}
+
+func (q *Queries) CompleteImageCleanup(ctx context.Context, arg CompleteImageCleanupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeImageCleanup, arg.ImageID, arg.LeaseUntil)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countPendingImageCleanups = `-- name: CountPendingImageCleanups :one
-SELECT COUNT(*) FROM image_cleanup_jobs
+SELECT COUNT(*) FROM image_cleanup_jobs j
+WHERE NOT EXISTS (SELECT 1 FROM stored_objects o WHERE o.id = j.stored_object_id AND o.state = 'writing'
+    AND j.next_attempt_at > NOW())
 `
 
 func (q *Queries) CountPendingImageCleanups(ctx context.Context) (int64, error) {
@@ -55,17 +70,18 @@ func (q *Queries) CountPendingImageCleanups(ctx context.Context) (int64, error) 
 }
 
 const enqueueImageCleanup = `-- name: EnqueueImageCleanup :exec
-INSERT INTO image_cleanup_jobs (image_id, strategy_id, target_digest, path, name, md5)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO image_cleanup_jobs (image_id, strategy_id, target_digest, path, name, md5, stored_object_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type EnqueueImageCleanupParams struct {
-	ImageID      int64       `json:"image_id"`
-	StrategyID   pgtype.Int8 `json:"strategy_id"`
-	TargetDigest []byte      `json:"target_digest"`
-	Path         string      `json:"path"`
-	Name         string      `json:"name"`
-	Md5          string      `json:"md5"`
+	ImageID        int64       `json:"image_id"`
+	StrategyID     pgtype.Int8 `json:"strategy_id"`
+	TargetDigest   []byte      `json:"target_digest"`
+	Path           string      `json:"path"`
+	Name           string      `json:"name"`
+	Md5            string      `json:"md5"`
+	StoredObjectID pgtype.Int8 `json:"stored_object_id"`
 }
 
 func (q *Queries) EnqueueImageCleanup(ctx context.Context, arg EnqueueImageCleanupParams) error {
@@ -76,6 +92,7 @@ func (q *Queries) EnqueueImageCleanup(ctx context.Context, arg EnqueueImageClean
 		arg.Path,
 		arg.Name,
 		arg.Md5,
+		arg.StoredObjectID,
 	)
 	return err
 }
@@ -93,19 +110,26 @@ func (q *Queries) HasImageCleanupByStrategy(ctx context.Context, strategyID pgty
 
 const imageCleanupReferences = `-- name: ImageCleanupReferences :one
 SELECT
-    EXISTS (SELECT 1 FROM images i WHERE i.strategy_id = $1
+    (EXISTS (SELECT 1 FROM images i WHERE i.strategy_id = $1
             AND i.name = $2
-            AND COALESCE(NULLIF(i.path, ''), '.') = COALESCE(NULLIF($3::text, ''), '.')) AS original,
-    EXISTS (SELECT 1 FROM images i WHERE i.strategy_id = $1
-            AND i.md5 = $4) AS thumbnail,
-    EXISTS (SELECT 1 FROM images i WHERE i.md5 = $4) AS legacy
+            AND COALESCE(NULLIF(i.path, ''), '.') = COALESCE(NULLIF($3::text, ''), '.'))
+     OR EXISTS (SELECT 1 FROM stored_objects o WHERE o.strategy_id = $1
+            AND o.path = COALESCE(NULLIF($3::text, ''), '.') AND o.name = $2
+            AND o.id IS DISTINCT FROM $4::bigint))::boolean AS original,
+    (EXISTS (SELECT 1 FROM images i WHERE i.strategy_id = $1
+            AND i.md5 = $5)
+     OR EXISTS (SELECT 1 FROM stored_objects o WHERE o.strategy_id = $1
+            AND o.md5 = $5 AND o.state = 'writing'))::boolean AS thumbnail,
+    (EXISTS (SELECT 1 FROM images i WHERE i.md5 = $5)
+     OR EXISTS (SELECT 1 FROM stored_objects o WHERE o.md5 = $5 AND o.state = 'writing'))::boolean AS legacy
 `
 
 type ImageCleanupReferencesParams struct {
-	StrategyID pgtype.Int8 `json:"strategy_id"`
-	Name       string      `json:"name"`
-	Path       string      `json:"path"`
-	Md5        string      `json:"md5"`
+	StrategyID     pgtype.Int8 `json:"strategy_id"`
+	Name           string      `json:"name"`
+	Path           string      `json:"path"`
+	StoredObjectID pgtype.Int8 `json:"stored_object_id"`
+	Md5            string      `json:"md5"`
 }
 
 type ImageCleanupReferencesRow struct {
@@ -119,6 +143,7 @@ func (q *Queries) ImageCleanupReferences(ctx context.Context, arg ImageCleanupRe
 		arg.StrategyID,
 		arg.Name,
 		arg.Path,
+		arg.StoredObjectID,
 		arg.Md5,
 	)
 	var i ImageCleanupReferencesRow
@@ -128,7 +153,7 @@ func (q *Queries) ImageCleanupReferences(ctx context.Context, arg ImageCleanupRe
 
 const listDueImageCleanups = `-- name: ListDueImageCleanups :many
 SELECT image_id FROM image_cleanup_jobs
-WHERE next_attempt_at <= NOW()
+WHERE next_attempt_at <= NOW() AND lease_until <= NOW()
 ORDER BY next_attempt_at, image_id
 LIMIT $1
 `
@@ -162,14 +187,37 @@ func (q *Queries) LockImageObject(ctx context.Context, objectKey string) error {
 	return err
 }
 
-const retryImageCleanup = `-- name: RetryImageCleanup :exec
-UPDATE image_cleanup_jobs
-SET attempts = attempts + 1,
-    next_attempt_at = clock_timestamp() + make_interval(mins => LEAST(60, 1 << LEAST(attempts, 6)))
-WHERE image_id = $1
+const releaseImageCleanup = `-- name: ReleaseImageCleanup :exec
+UPDATE image_cleanup_jobs SET lease_until = 'epoch'
+WHERE image_id = $1 AND lease_until = $2
 `
 
-func (q *Queries) RetryImageCleanup(ctx context.Context, imageID int64) error {
-	_, err := q.db.Exec(ctx, retryImageCleanup, imageID)
+type ReleaseImageCleanupParams struct {
+	ImageID    int64     `json:"image_id"`
+	LeaseUntil time.Time `json:"lease_until"`
+}
+
+func (q *Queries) ReleaseImageCleanup(ctx context.Context, arg ReleaseImageCleanupParams) error {
+	_, err := q.db.Exec(ctx, releaseImageCleanup, arg.ImageID, arg.LeaseUntil)
 	return err
+}
+
+const retryImageCleanup = `-- name: RetryImageCleanup :execrows
+UPDATE image_cleanup_jobs
+SET attempts = attempts + 1, lease_until = 'epoch',
+    next_attempt_at = clock_timestamp() + make_interval(mins => LEAST(60, 1 << LEAST(attempts, 6)))
+WHERE image_id = $1 AND lease_until = $2
+`
+
+type RetryImageCleanupParams struct {
+	ImageID    int64     `json:"image_id"`
+	LeaseUntil time.Time `json:"lease_until"`
+}
+
+func (q *Queries) RetryImageCleanup(ctx context.Context, arg RetryImageCleanupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retryImageCleanup, arg.ImageID, arg.LeaseUntil)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

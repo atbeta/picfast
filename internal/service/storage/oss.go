@@ -62,7 +62,7 @@ func NewOSSStorage(cfg json.RawMessage) (*OSSStorage, error) {
 }
 
 func (s *OSSStorage) Write(ctx context.Context, path string, data []byte, contentType string) error {
-	return s.bucket.PutObject(path, bytes.NewReader(data), oss.ContentType(contentType))
+	return s.bucket.PutObject(path, bytes.NewReader(data), oss.ContentType(contentType), oss.WithContext(ctx))
 }
 
 func (s *OSSStorage) Read(ctx context.Context, path string) ([]byte, error) {

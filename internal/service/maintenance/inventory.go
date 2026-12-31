@@ -19,6 +19,7 @@ type InventoryOptions struct {
 
 type InventoryItem struct {
 	ImageID        int64           `json:"image_id"`
+	StoredObjectID *int64          `json:"stored_object_id,omitempty"`
 	Key            string          `json:"key"`
 	StrategyID     *int64          `json:"strategy_id,omitempty"`
 	StrategyName   string          `json:"strategy_name,omitempty"`
@@ -70,6 +71,7 @@ func (s *PGInventorySource) ListImages(ctx context.Context, opts InventoryOption
 	rows, err := s.pool.Query(ctx, `
 		SELECT
 			images.id,
+			images.stored_object_id,
 			images.key,
 			images.strategy_id,
 			COALESCE(strategies.name, ''),
@@ -102,6 +104,7 @@ func (s *PGInventorySource) ListImages(ctx context.Context, opts InventoryOption
 		var uploadSettings json.RawMessage
 		if err := rows.Scan(
 			&item.ImageID,
+			&item.StoredObjectID,
 			&item.Key,
 			&strategyID,
 			&item.StrategyName,

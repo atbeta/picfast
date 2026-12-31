@@ -109,18 +109,21 @@ type Image struct {
 	ExifData         []byte             `json:"exif_data"`
 	Phash            pgtype.Int8        `json:"phash"`
 	OcrText          string             `json:"ocr_text"`
+	StoredObjectID   pgtype.Int8        `json:"stored_object_id"`
 }
 
 type ImageCleanupJob struct {
-	ImageID       int64       `json:"image_id"`
-	StrategyID    pgtype.Int8 `json:"strategy_id"`
-	TargetDigest  []byte      `json:"target_digest"`
-	Path          string      `json:"path"`
-	Name          string      `json:"name"`
-	Md5           string      `json:"md5"`
-	Attempts      int32       `json:"attempts"`
-	NextAttemptAt time.Time   `json:"next_attempt_at"`
-	CreatedAt     time.Time   `json:"created_at"`
+	ImageID        int64       `json:"image_id"`
+	StrategyID     pgtype.Int8 `json:"strategy_id"`
+	TargetDigest   []byte      `json:"target_digest"`
+	Path           string      `json:"path"`
+	Name           string      `json:"name"`
+	Md5            string      `json:"md5"`
+	Attempts       int32       `json:"attempts"`
+	NextAttemptAt  time.Time   `json:"next_attempt_at"`
+	CreatedAt      time.Time   `json:"created_at"`
+	StoredObjectID pgtype.Int8 `json:"stored_object_id"`
+	LeaseUntil     time.Time   `json:"lease_until"`
 }
 
 type ImageModeration struct {
@@ -201,6 +204,19 @@ type SiteSetting struct {
 	GuestUploadNoticeTitle    string          `json:"guest_upload_notice_title"`
 	GuestUploadNoticeSubtitle string          `json:"guest_upload_notice_subtitle"`
 	ShowLoginLink             bool            `json:"show_login_link"`
+}
+
+type StoredObject struct {
+	ID           int64     `json:"id"`
+	StrategyID   int64     `json:"strategy_id"`
+	Path         string    `json:"path"`
+	Name         string    `json:"name"`
+	Md5          string    `json:"md5"`
+	Sha1         string    `json:"sha1"`
+	SizeBytes    int64     `json:"size_bytes"`
+	TargetDigest []byte    `json:"target_digest"`
+	State        string    `json:"state"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type Strategy struct {

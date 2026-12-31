@@ -66,7 +66,7 @@ picfast-backup/
 
 `objects.jsonl` and `checksums.jsonl` have distinct responsibilities:
 
-- `objects.jsonl` is the object inventory. Each line describes one logical PicFast object from the database: image ID, key, strategy, object path, size, mimetype, extension, and backup-local path when object data is included.
+- `objects.jsonl` is the object inventory. Each line describes one logical PicFast object from the database: image ID, key, strategy, object path, size, mimetype, extension, and backup-local path when object data is included. After migration `040`, rows sharing a `stored_object_id` share one payload in the archive. Different storage paths retain separate payloads even for identical content. Legacy rows without a confirmed object ID are archived individually.
 - `checksums.jsonl` is the archive integrity ledger. Each line records the digest of a payload stored in the backup archive, such as `database.dump` or an object payload under `objects/`.
 - For included objects, v1 should write one inventory line and one checksum line for every object payload. The inventory is the source of truth for object identity; the checksum ledger is the source of truth for archive integrity.
 - `manifest.objects.count` and `manifest.objects.bytes` describe payloads actually included in the archive, not every logical image row. Missing or externally managed objects may still appear in `objects.jsonl` without `archive_path`.

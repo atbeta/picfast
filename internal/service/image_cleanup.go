@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Migration 040 uses the same field order for legacy destinations.
 // Only keep a fingerprint of the destination. Retrying with rotated
 // credentials is fine, following a strategy to a different bucket is not.
 func cleanupTarget(strategy sqlc.Strategy) []byte {
@@ -36,7 +37,14 @@ func cleanupTarget(strategy sqlc.Strategy) []byte {
 
 func enqueueImageCleanup(ctx context.Context, q *sqlc.Queries, img sqlc.Image) error {
 	target := []byte{}
-	if img.StrategyID.Valid {
+	if img.StoredObjectID.Valid {
+		var err error
+		target, err = q.GetStoredObjectTarget(ctx, img.StoredObjectID.Int64)
+		if err != nil {
+			return err
+		}
+	}
+	if len(target) == 0 && img.StrategyID.Valid {
 		strategy, err := q.GetStrategyByID(ctx, img.StrategyID.Int64)
 		if err != nil {
 			return err
@@ -44,7 +52,7 @@ func enqueueImageCleanup(ctx context.Context, q *sqlc.Queries, img sqlc.Image) e
 		target = cleanupTarget(strategy)
 	}
 	return q.EnqueueImageCleanup(ctx, sqlc.EnqueueImageCleanupParams{
-		ImageID: img.ID, StrategyID: img.StrategyID, TargetDigest: target,
+		ImageID: img.ID, StoredObjectID: img.StoredObjectID, StrategyID: img.StrategyID, TargetDigest: target,
 		Path: img.Path, Name: img.Name, Md5: img.Md5,
 	})
 }
@@ -78,23 +86,27 @@ func (s *DeleteService) RetryImageCleanups(ctx context.Context, limit int32) (co
 	return completed, failed, nil
 }
 
-// A row lock coordinates the immediate attempt, external jobs and embedded
-// retries. A process exit rolls back the claim. All removals tolerate a
-// missing object, including a crash between removal and acknowledgement.
-func (s *DeleteService) runImageCleanup(parent context.Context, id int64) (bool, error) {
+// A short transaction fences the generation and claims a lease. Storage I/O
+// runs without a checked-out connection. A crashed worker loses its lease.
+func (s *DeleteService) runImageCleanup(ctx context.Context, id int64) (bool, error) {
+	return s.cleanupWithStore(ctx, id, nil)
+}
+
+func (s *DeleteService) cleanupWithStore(parent context.Context, id int64, store storage.Storage) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, 35*time.Second)
 	defer cancel()
-	var cleanupErr error
-	var claimed bool
+	var job sqlc.ImageCleanupJob
+	var refs sqlc.ImageCleanupReferencesRow
+	var strategy sqlc.Strategy
 	err := sqlc.RunInTx(ctx, s.pool, func(q *sqlc.Queries) error {
-		job, err := q.ClaimImageCleanup(ctx, id)
+		var err error
+		job, err = q.ClaimImageCleanup(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		claimed = true
 		if err := q.LockImageContent(ctx, job.Md5); err != nil {
 			return err
 		}
@@ -103,33 +115,61 @@ func (s *DeleteService) runImageCleanup(parent context.Context, id int64) (bool,
 				return err
 			}
 		}
-		refs, err := q.ImageCleanupReferences(ctx, sqlc.ImageCleanupReferencesParams{StrategyID: job.StrategyID, Path: job.Path, Name: job.Name, Md5: job.Md5})
-		if err != nil {
-			return err
-		}
-		var strategy sqlc.Strategy
-		if job.StrategyID.Valid && (!refs.Original || !refs.Thumbnail) {
-			strategy, err = q.GetStrategyByID(ctx, job.StrategyID.Int64)
-			if err != nil {
+		if job.StoredObjectID.Valid {
+			// Includes abandoned writes whose recovery deadline has elapsed.
+			if err := q.RetireStoredObject(ctx, job.StoredObjectID.Int64); err != nil {
 				return err
 			}
 		}
-		// Leave time to commit the retry even if storage times out.
-		ioCtx, stop := context.WithTimeout(ctx, 30*time.Second)
-		defer stop()
-		cleanupErr = s.removeUnreferenced(ioCtx, job, strategy, refs)
-		if cleanupErr != nil {
-			return q.RetryImageCleanup(ctx, id)
+		refs, err = q.ImageCleanupReferences(ctx, sqlc.ImageCleanupReferencesParams{
+			StrategyID: job.StrategyID, StoredObjectID: job.StoredObjectID,
+			Path: job.Path, Name: job.Name, Md5: job.Md5,
+		})
+		if err != nil {
+			return err
 		}
-		return q.CompleteImageCleanup(ctx, id)
+		if job.StrategyID.Valid && (!refs.Original || !refs.Thumbnail) {
+			strategy, err = q.GetStrategyByID(ctx, job.StrategyID.Int64)
+		}
+		return err
 	})
-	if err != nil {
+	if err != nil || job.ImageID == 0 {
 		return false, err
 	}
-	return claimed && cleanupErr == nil, cleanupErr
+
+	ioCtx, stop := context.WithTimeout(ctx, 30*time.Second)
+	defer stop()
+	cleanupErr := s.removeUnreferenced(ioCtx, job, strategy, refs, store)
+	// Only the owner of this lease may acknowledge or reschedule the job.
+	err = sqlc.RunInTx(ctx, s.pool, func(q *sqlc.Queries) error {
+		var n int64
+		var err error
+		if cleanupErr != nil {
+			n, err = q.RetryImageCleanup(ctx, sqlc.RetryImageCleanupParams{ImageID: id, LeaseUntil: job.LeaseUntil})
+		} else {
+			n, err = q.CompleteImageCleanup(ctx, sqlc.CompleteImageCleanupParams{ImageID: id, LeaseUntil: job.LeaseUntil})
+		}
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errors.New("image cleanup lease expired")
+		}
+		if cleanupErr == nil && !refs.Original && job.StoredObjectID.Valid {
+			return q.ForgetStoredObject(ctx, job.StoredObjectID.Int64)
+		}
+		return nil
+	})
+	if err != nil {
+		releaseCtx, release := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
+		defer release()
+		releaseErr := s.db.ReleaseImageCleanup(releaseCtx, sqlc.ReleaseImageCleanupParams{ImageID: id, LeaseUntil: job.LeaseUntil})
+		return false, errors.Join(err, releaseErr, cleanupErr)
+	}
+	return cleanupErr == nil, cleanupErr
 }
 
-func (s *DeleteService) removeUnreferenced(ctx context.Context, job sqlc.ImageCleanupJob, strategy sqlc.Strategy, refs sqlc.ImageCleanupReferencesRow) error {
+func (s *DeleteService) removeUnreferenced(ctx context.Context, job sqlc.ImageCleanupJob, strategy sqlc.Strategy, refs sqlc.ImageCleanupReferencesRow, store storage.Storage) error {
 	var cleanupErr error
 	if s.thumbDir != "" && !refs.Legacy {
 		if err := os.Remove(filepath.Join(s.thumbDir, job.Md5+".png")); err != nil && !os.IsNotExist(err) {
@@ -142,16 +182,23 @@ func (s *DeleteService) removeUnreferenced(ctx context.Context, job sqlc.ImageCl
 	if !bytes.Equal(cleanupTarget(strategy), job.TargetDigest) {
 		return errors.New("cleanup target changed; restore the original storage destination")
 	}
-	store, err := GetStorageForStrategy(strategy)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := store.Close(); err != nil {
-			slog.Warn("failed to close image storage after cleanup", "image_id", job.ImageID, "error", err)
+	if store == nil {
+		var err error
+		store, err = GetStorageForStrategy(strategy)
+		if err != nil {
+			return err
 		}
-	}()
+		defer func() {
+			if err := store.Close(); err != nil {
+				slog.Warn("failed to close image storage after cleanup", "image_id", job.ImageID, "error", err)
+			}
+		}()
+	}
 	remove := func(path string) {
+		if err := ctx.Err(); err != nil {
+			cleanupErr = errors.Join(cleanupErr, err)
+			return
+		}
 		if err := store.Delete(ctx, path); err != nil && !storage.IsMissingObject(err) {
 			cleanupErr = errors.Join(cleanupErr, err)
 		}

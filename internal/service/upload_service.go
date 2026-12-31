@@ -129,10 +129,6 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 	if err := validateUploadContent(ext, params.FileData); err != nil {
 		return nil, err
 	}
-	if err := s.checkCapacity(ctx, params, identity.userID); err != nil {
-		return nil, err
-	}
-
 	strategy, err := s.selectStrategy(ctx, params.StrategyID, identity, groupConfig)
 	if err != nil {
 		return nil, err
@@ -209,155 +205,39 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		perm = *params.Permission
 	}
 
-	// Serialize deduplication and post-commit cleanup for the same content.
-	// Use this transaction for all DB work until commit, even with a small pool.
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if err := tx.Rollback(rollbackCtx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
-			slog.Warn("failed to roll back image upload", "error", err)
-		}
-	}()
-	qtx := sqlc.New(tx)
-	if err := qtx.LockImageContent(ctx, md5Hash); err != nil {
-		return nil, err
-	}
-	existing, err := qtx.FindDuplicateImage(ctx, sqlc.FindDuplicateImageParams{
-		StrategyID: domain.PgInt8(strategy.ID),
-		Md5:        md5Hash,
-		Sha1:       sha1Hash,
-	})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("dedup check: %w", err)
-	}
-	dedup := existing.ID != 0
-	// A naming rule can reuse an old path for different content. Take
-	// the content lock first, then the same path lock as the collector.
-	if !dedup {
-		if err := qtx.LockImageObject(ctx, imageObjectKey(strategy.ID, pathname)); err != nil {
-			return nil, err
-		}
-	}
-
-	// Step 10: Write to storage and resolve strategy URL.
-	// Thumbnail generation runs in a goroutine so its remote write overlaps
-	// the original write, the DB insert, and moderation. waitThumbnail joins
-	// it exactly once; deferring the join AFTER store.Close makes it run
-	// first (LIFO), so the goroutine is always finished before the store
-	// closes — Upload never returns with it still running. The buffered
-	// channel keeps the goroutine unblocked on early returns, and recover
-	// turns a panic (previously caught by chi's Recoverer on the request
-	// goroutine) into a result error.
 	store, err := s.getStorage(strategy)
 	if err != nil {
 		return nil, fmt.Errorf("failed to init storage: %w", err)
 	}
 	defer func() { _ = store.Close() }()
-	thumbErrCh := make(chan error, 1)
-	if uploadSettings.DisableThumbnails {
-		// The strategy opts out of persisted thumbnails: nothing is rendered
-		// or written, and /t/<md5>.png renders on demand instead.
-		thumbErrCh <- nil
-	} else {
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					thumbErrCh <- fmt.Errorf("thumbnail generation panicked: %v", r)
-				}
-			}()
-			thumbErrCh <- StoreThumbnail(ctx, store, fileData, ext, md5Hash)
-		}()
+	img, thumbStatus, err := s.storeObject(ctx, store, strategy, sqlc.CreateImageParams{
+		UserID:     domain.PgInt8Ptr(params.UserID),
+		AlbumID:    domain.PgInt8Ptr(params.AlbumID),
+		GroupID:    domain.PgInt8(identity.groupID),
+		StrategyID: domain.PgInt8(strategy.ID),
+		Key:        imageKey,
+		Path:       filepath.Dir(pathname),
+		Name:       filepath.Base(pathname),
+		OriginName: params.FileName,
+		SizeBytes:  int64(len(fileData)),
+		Mimetype:   mimetypeFromExt(ext),
+		Extension:  ext,
+		Md5:        md5Hash,
+		Sha1:       sha1Hash,
+		Width:      int32(processed.width),
+		Height:     int32(processed.height),
+		Permission: perm,
+		UploadedIp: params.ClientIP,
+		ExpiresAt:  domain.PgTimeWithZonePtr(params.ExpiresAt),
+		ExifData:   exifJSON,
+		Phash:      phash,
+	}, fileData, uploadSettings.DisableThumbnails)
+	if err != nil {
+		return nil, err
 	}
-	waitThumbnail := sync.OnceValue(func() error { return <-thumbErrCh })
-	defer func() { _ = waitThumbnail() }()
-	var strategyPublicURL string
-	if !dedup {
-		if err := store.Write(ctx, pathname, fileData, mimetypeFromExt(ext)); err != nil {
-			_ = waitThumbnail()
-			if !uploadSettings.DisableThumbnails {
-				if delErr := store.Delete(ctx, ThumbnailObjectPath(md5Hash)); delErr != nil && !isNotFoundError(delErr) {
-					slog.Warn("thumbnail rollback cleanup failed", "path", ThumbnailObjectPath(md5Hash), "error", delErr)
-				}
-			}
-			return nil, fmt.Errorf("failed to write file: %w", err)
-		}
-	} else {
-		// Reuse existing file path so all dedup records point to the same file
-		pathname = existing.Path + "/" + existing.Name
-	}
-	strategyPublicURL = store.URL(pathname)
-	// local/webdav strategies always serve through the /i/{key}.{ext} proxy.
-	// Other strategies do so only when link_mode is "proxy".
+	strategyPublicURL := store.URL(filepath.ToSlash(filepath.Join(img.Path, img.Name)))
 	if strategy.StrategyType == "local" || strategy.StrategyType == "webdav" || IsProxyLinkMode(strategy.Configs) {
 		strategyPublicURL = ""
-	}
-
-	var img sqlc.Image
-	// The savepoint keeps the outer content lock through compensation if
-	// an insert or counter update fails.
-	err = pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
-		qtx := sqlc.New(savepoint)
-		var err error
-		img, err = qtx.CreateImage(ctx, sqlc.CreateImageParams{
-			UserID:     domain.PgInt8Ptr(params.UserID),
-			AlbumID:    domain.PgInt8Ptr(params.AlbumID),
-			GroupID:    domain.PgInt8(identity.groupID),
-			StrategyID: domain.PgInt8(strategy.ID),
-			Key:        imageKey,
-			Path:       filepath.Dir(pathname),
-			Name:       filepath.Base(pathname),
-			OriginName: params.FileName,
-			SizeBytes:  int64(len(fileData)),
-			Mimetype:   mimetypeFromExt(ext),
-			Extension:  ext,
-			Md5:        md5Hash,
-			Sha1:       sha1Hash,
-			Width:      int32(processed.width),
-			Height:     int32(processed.height),
-			Permission: perm,
-			UploadedIp: params.ClientIP,
-			ExpiresAt:  domain.PgTimeWithZonePtr(params.ExpiresAt),
-			ExifData:   exifJSON,
-			Phash:      phash,
-		})
-		if err != nil {
-			return err
-		}
-		if params.UserID != nil {
-			if err := qtx.IncrementUserImageNum(ctx, identity.userID); err != nil {
-				return err
-			}
-		}
-		if params.AlbumID != nil {
-			if err := qtx.IncrementAlbumImageNum(ctx, *params.AlbumID); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		if !dedup && tx.Conn().PgConn().TxStatus() == 'T' {
-			_ = waitThumbnail()
-			if !uploadSettings.DisableThumbnails {
-				if delErr := store.Delete(ctx, ThumbnailObjectPath(md5Hash)); delErr != nil && !isNotFoundError(delErr) {
-					slog.Warn("thumbnail rollback cleanup failed", "path", ThumbnailObjectPath(md5Hash), "error", delErr)
-				}
-			}
-			if delErr := store.Delete(ctx, pathname); delErr != nil {
-				slog.Warn("rollback cleanup failed", "pathname", pathname, "error", delErr)
-			}
-		}
-		return nil, fmt.Errorf("failed to save image record: %w", err)
-	}
-
-	// An interrupted commit has an unknown outcome. Never delete a
-	// potentially committed original as compensation.
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit image: %w", err)
 	}
 	s.totalImages.Add(1)
 
@@ -390,17 +270,6 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 				}
 			}
 		}
-	}
-
-	// Step 13: Join the thumbnail goroutine started at Step 10 — the object
-	// was written into the image's storage strategy. Runs on dedup too so
-	// the thumbnail object exists for every image sharing the md5.
-	thumbStatus := "completed"
-	if uploadSettings.DisableThumbnails {
-		thumbStatus = "skipped"
-	} else if thumbErr := waitThumbnail(); thumbErr != nil {
-		slog.Warn("thumbnail generation failed", "md5", md5Hash, "error", thumbErr)
-		thumbStatus = "failed"
 	}
 
 	// Step 14: Build response
@@ -556,35 +425,6 @@ func validateUploadFile(params UploadParams, groupConfig domain.GroupConfig) (st
 		return "", fmt.Errorf("file size exceeds maximum (%d bytes)", groupConfig.MaximumFileSize)
 	}
 	return ext, nil
-}
-
-func (s *UploadService) checkCapacity(ctx context.Context, params UploadParams, userID int64) error {
-	if params.UserID == nil {
-		capacity := s.config.AppSnapshot().GuestCapacityBytes
-		if capacity <= 0 {
-			return nil
-		}
-		used, err := s.db.GetGuestUsedCapacity(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to check guest capacity: %w", err)
-		}
-		if used+int64(len(params.FileData)) > capacity {
-			return fmt.Errorf("guest storage capacity exceeded")
-		}
-		return nil
-	}
-	used, err := s.db.GetUserUsedCapacity(ctx, domain.PgInt8(userID))
-	if err != nil {
-		return fmt.Errorf("failed to check capacity: %w", err)
-	}
-	user, err := s.db.GetUserByID(ctx, userID)
-	if err != nil {
-		return fmt.Errorf("failed to get user: %w", err)
-	}
-	if user.CapacityBytes > 0 && used+int64(len(params.FileData)) > user.CapacityBytes {
-		return fmt.Errorf("storage capacity exceeded")
-	}
-	return nil
 }
 
 func (s *UploadService) selectStrategy(ctx context.Context, requestedStrategyID *int64, identity uploadIdentity, groupConfig domain.GroupConfig) (sqlc.Strategy, error) {
