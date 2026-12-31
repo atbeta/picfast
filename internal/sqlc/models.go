@@ -111,6 +111,18 @@ type Image struct {
 	OcrText          string             `json:"ocr_text"`
 }
 
+type ImageCleanupJob struct {
+	ImageID       int64       `json:"image_id"`
+	StrategyID    pgtype.Int8 `json:"strategy_id"`
+	TargetDigest  []byte      `json:"target_digest"`
+	Path          string      `json:"path"`
+	Name          string      `json:"name"`
+	Md5           string      `json:"md5"`
+	Attempts      int32       `json:"attempts"`
+	NextAttemptAt time.Time   `json:"next_attempt_at"`
+	CreatedAt     time.Time   `json:"created_at"`
+}
+
 type ImageModeration struct {
 	ID          int64           `json:"id"`
 	ImageID     int64           `json:"image_id"`

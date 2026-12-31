@@ -6,6 +6,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -211,12 +212,27 @@ func (r *Runner) cleanupLocked(ctx context.Context, rep *TaskReport) error {
 		}
 	}
 
-	return retErr
+	completed, failed, err := r.retryImageCleanups(ctx)
+	rep.Counts["image_cleanups_completed"] = int64(completed)
+	rep.Counts["image_cleanups_failed"] = int64(failed)
+	pending, countErr := r.queries.CountPendingImageCleanups(ctx)
+	if countErr == nil {
+		rep.Counts["image_cleanups_pending"] = pending
+	}
+	return errors.Join(retErr, err, countErr)
+}
+
+// Bound the whole pass as well as individual storage attempts. An expired
+// budget leaves unclaimed work in the queue for the next pass.
+func (r *Runner) retryImageCleanups(parent context.Context) (int, int, error) {
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
+	defer cancel()
+	return r.deleter.RetryImageCleanups(ctx, 100)
 }
 
 // Start launches embedded scheduling: the webhook worker ticks every
 // worker_interval (only when webhooks are enabled) and cleanup runs hourly.
-// Both go through advisory locks, so co-running schedulers are safe.
+// Storage retries run at startup and every minute, using per-job row locks.
 func (r *Runner) Start() {
 	if !r.started.CompareAndSwap(false, true) {
 		return
@@ -242,14 +258,21 @@ func (r *Runner) Stop() {
 
 func (r *Runner) cleanupLoop() {
 	defer r.wg.Done()
-	ticker := time.NewTicker(1 * time.Hour)
+	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
+	retries := time.NewTimer(0)
+	defer retries.Stop()
 	for {
 		select {
 		case <-r.cleanupStop:
 			return
 		case <-ticker.C:
 			r.Cleanup(context.Background())
+		case <-retries.C:
+			if _, _, err := r.retryImageCleanups(context.Background()); err != nil {
+				slog.Warn("image cleanup retry pass failed", "error", err)
+			}
+			retries.Reset(time.Minute)
 		}
 	}
 }

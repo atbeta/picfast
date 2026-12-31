@@ -288,7 +288,7 @@ func (q *Queries) DeleteImageByKey(ctx context.Context, key string) error {
 const findDuplicateImage = `-- name: FindDuplicateImage :one
 SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images
 WHERE strategy_id = $1 AND md5 = $2 AND sha1 = $3
-LIMIT 1
+LIMIT 1 FOR KEY SHARE
 `
 
 type FindDuplicateImageParams struct {

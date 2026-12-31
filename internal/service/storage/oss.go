@@ -75,7 +75,7 @@ func (s *OSSStorage) Read(ctx context.Context, path string) ([]byte, error) {
 }
 
 func (s *OSSStorage) Delete(ctx context.Context, path string) error {
-	return s.bucket.DeleteObject(path)
+	return s.bucket.DeleteObject(path, oss.WithContext(ctx))
 }
 
 func (s *OSSStorage) URL(pathname string) string {

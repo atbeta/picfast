@@ -10,6 +10,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// TransactionalEmitter can persist an event in the caller's transaction.
+// Implementations must not perform external delivery here.
+type TransactionalEmitter interface {
+	Emitter
+	EmitInTx(context.Context, *sqlc.Queries, Envelope) error
+}
+
 type OutboxEmitter struct {
 	db *sqlc.Queries
 }
@@ -19,6 +26,10 @@ func NewOutboxEmitter(db *sqlc.Queries) *OutboxEmitter {
 }
 
 func (e *OutboxEmitter) Emit(ctx context.Context, event Envelope) error {
+	return e.EmitInTx(ctx, e.db, event)
+}
+
+func (e *OutboxEmitter) EmitInTx(ctx context.Context, q *sqlc.Queries, event Envelope) error {
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("marshal event: %w", err)
@@ -26,7 +37,7 @@ func (e *OutboxEmitter) Emit(ctx context.Context, event Envelope) error {
 
 	ownerUserID := extractOwnerUserID(event)
 
-	_, err = e.db.InsertOutboxEvent(ctx, sqlc.InsertOutboxEventParams{
+	_, err = q.InsertOutboxEvent(ctx, sqlc.InsertOutboxEventParams{
 		Type:           event.Type,
 		Version:        event.Version,
 		IdempotencyKey: event.IdempotencyKey,

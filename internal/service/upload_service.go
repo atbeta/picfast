@@ -235,6 +235,13 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		return nil, fmt.Errorf("dedup check: %w", err)
 	}
 	dedup := existing.ID != 0
+	// A naming rule can reuse an old path for different content. Take
+	// the content lock first, then the same path lock as the collector.
+	if !dedup {
+		if err := qtx.LockImageObject(ctx, imageObjectKey(strategy.ID, pathname)); err != nil {
+			return nil, err
+		}
+	}
 
 	// Step 10: Write to storage and resolve strategy URL.
 	// Thumbnail generation runs in a goroutine so its remote write overlaps

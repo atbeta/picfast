@@ -58,7 +58,7 @@ WHERE user_id = $1
 -- name: FindDuplicateImage :one
 SELECT * FROM images
 WHERE strategy_id = $1 AND md5 = $2 AND sha1 = $3
-LIMIT 1;
+LIMIT 1 FOR KEY SHARE;
 
 -- name: CountImagesInWindow :one
 SELECT COUNT(*) FROM images

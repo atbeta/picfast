@@ -269,6 +269,15 @@ func (h *AdminStrategyHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pending, err := h.db.HasImageCleanupByStrategy(r.Context(), domain.PgInt8(id))
+	if err != nil {
+		Fail(w, http.StatusInternalServerError, "failed to check pending storage cleanup")
+		return
+	}
+	if pending {
+		Fail(w, http.StatusConflict, "cannot delete strategy: image cleanup is still pending")
+		return
+	}
 	if err := h.db.DeleteStrategy(r.Context(), id); err != nil {
 		Fail(w, http.StatusInternalServerError, "failed to delete strategy")
 		return

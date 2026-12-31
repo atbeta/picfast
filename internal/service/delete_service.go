@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/atbeta/picfast/internal/domain"
@@ -15,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var errImageAlreadyDeleted = errors.New("image already deleted")
 
 type DeleteService struct {
 	db       *sqlc.Queries
@@ -29,7 +29,7 @@ func NewDeleteService(db *sqlc.Queries, pool *pgxpool.Pool, thumbDir string, emi
 
 func (s *DeleteService) DeleteImage(ctx context.Context, imgID int64) error {
 	err := s.deleteImageRecord(ctx, imgID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, errImageAlreadyDeleted) {
 		return nil
 	}
 	return err
@@ -53,7 +53,7 @@ func (s *DeleteService) CleanExpiredImages(ctx context.Context, batchSize int32)
 	var deletedBytes int64
 	for _, img := range expired {
 		if err := s.deleteImageRecord(ctx, img.ID); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
+			if errors.Is(err, errImageAlreadyDeleted) {
 				continue
 			}
 			slog.Warn("failed to delete expired image", "image_id", img.ID, "error", err)
@@ -68,10 +68,13 @@ func (s *DeleteService) CleanExpiredImages(ctx context.Context, batchSize int32)
 }
 
 func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64) error {
-	var img sqlc.Image
+	var event events.Envelope
+	txEmitter, durable := s.emitter.(events.TransactionalEmitter)
 	err := sqlc.RunInTx(ctx, s.pool, func(q *sqlc.Queries) error {
-		var err error
-		img, err = q.DeleteImage(ctx, id)
+		img, err := q.DeleteImage(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errImageAlreadyDeleted
+		}
 		if err != nil {
 			return err
 		}
@@ -81,7 +84,16 @@ func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64) error {
 			}
 		}
 		if img.AlbumID.Valid {
-			return q.DecrementAlbumImageNum(ctx, img.AlbumID.Int64)
+			if err := q.DecrementAlbumImageNum(ctx, img.AlbumID.Int64); err != nil {
+				return err
+			}
+		}
+		if err := enqueueImageCleanup(ctx, q, img); err != nil {
+			return err
+		}
+		event = deletionEvent(ctx, img)
+		if durable {
+			return txEmitter.EmitInTx(ctx, q, event)
 		}
 		return nil
 	})
@@ -89,14 +101,20 @@ func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64) error {
 		return err
 	}
 
-	// Only the transaction that removed the row owns cleanup and the event.
-	// Client disconnects after commit must not cancel storage cleanup.
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	if err := s.removeUnreferenced(cleanupCtx, img); err != nil {
-		slog.Warn("image removed but storage cleanup failed", "image_id", img.ID, "strategy_id", img.StrategyID.Int64, "path", img.Path, "name", img.Name, "md5", img.Md5, "error", err)
+	if !durable {
+		events.EmitBestEffort(ctx, s.emitter, event)
 	}
 
+	// Preserve immediate removal on healthy storage. A crash before or
+	// during this attempt leaves a durable job for the scheduler.
+	if _, err := s.runImageCleanup(context.WithoutCancel(ctx), id); err != nil {
+		slog.Warn("image removed; storage cleanup queued for retry", "image_id", id, "error", err)
+	}
+
+	return nil
+}
+
+func deletionEvent(ctx context.Context, img sqlc.Image) events.Envelope {
 	deletedBy, _ := ctx.Value(domain.ContextKeyDeletedBy).(string)
 	if deletedBy == "" {
 		deletedBy = "owner"
@@ -111,63 +129,5 @@ func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64) error {
 	default:
 		e.Actor = events.UserActor("", "", domain.PgInt8Val(img.UserID))
 	}
-	events.EmitBestEffort(ctx, s.emitter, e)
-
-	return nil
-}
-
-// Check references after commit under the same lock used by uploads. A new
-// upload either publishes its reference first or finds no object to reuse.
-func (s *DeleteService) removeUnreferenced(ctx context.Context, img sqlc.Image) error {
-	return sqlc.RunInTx(ctx, s.pool, func(q *sqlc.Queries) error {
-		if err := q.LockImageContent(ctx, img.Md5); err != nil {
-			return err
-		}
-		siblings, err := q.GetImagesByMD5(ctx, img.Md5)
-		if err != nil {
-			return err
-		}
-		var cleanupErr error
-		if s.thumbDir != "" && len(siblings) == 0 {
-			if err := os.Remove(filepath.Join(s.thumbDir, img.Md5+".png")); err != nil && !os.IsNotExist(err) {
-				cleanupErr = err
-			}
-		}
-		if !img.StrategyID.Valid {
-			return cleanupErr
-		}
-		path := filepath.Join(img.Path, img.Name)
-		sharedThumb := false
-		for _, other := range siblings {
-			if other.StrategyID != img.StrategyID {
-				continue
-			}
-			sharedThumb = true
-			if filepath.Join(other.Path, other.Name) == path {
-				return cleanupErr
-			}
-		}
-		strategy, err := q.GetStrategyByID(ctx, img.StrategyID.Int64)
-		if err != nil {
-			return err
-		}
-		store, err := GetStorageForStrategy(strategy)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			if err := store.Close(); err != nil {
-				slog.Warn("failed to close image storage after cleanup", "image_id", img.ID, "error", err)
-			}
-		}()
-		if err := store.Delete(ctx, filepath.ToSlash(path)); err != nil && !isNotFoundError(err) {
-			cleanupErr = errors.Join(cleanupErr, err)
-		}
-		if !sharedThumb {
-			if err := store.Delete(ctx, ThumbnailObjectPath(img.Md5)); err != nil && !isNotFoundError(err) {
-				cleanupErr = errors.Join(cleanupErr, err)
-			}
-		}
-		return cleanupErr
-	})
+	return e
 }
