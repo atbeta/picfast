@@ -865,54 +865,58 @@ func (q *Queries) LockImageContent(ctx context.Context, contentMd5 string) error
 	return err
 }
 
-const updateImage = `-- name: UpdateImage :one
-UPDATE images SET
-    album_id = $2,
-    permission = $3,
-    updated_at = NOW()
-WHERE id = $1
-RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id
+const lockImagesForMove = `-- name: LockImagesForMove :many
+SELECT id, album_id FROM images
+WHERE user_id = $1 AND key = ANY($2::varchar[])
+ORDER BY id FOR UPDATE
 `
 
-type UpdateImageParams struct {
-	ID         int64       `json:"id"`
-	AlbumID    pgtype.Int8 `json:"album_id"`
-	Permission int16       `json:"permission"`
+type LockImagesForMoveParams struct {
+	UserID pgtype.Int8 `json:"user_id"`
+	Keys   []string    `json:"keys"`
 }
 
-func (q *Queries) UpdateImage(ctx context.Context, arg UpdateImageParams) (Image, error) {
-	row := q.db.QueryRow(ctx, updateImage, arg.ID, arg.AlbumID, arg.Permission)
-	var i Image
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.AlbumID,
-		&i.GroupID,
-		&i.StrategyID,
-		&i.Key,
-		&i.Path,
-		&i.Name,
-		&i.OriginName,
-		&i.SizeBytes,
-		&i.Mimetype,
-		&i.Extension,
-		&i.Md5,
-		&i.Sha1,
-		&i.Width,
-		&i.Height,
-		&i.Permission,
-		&i.IsUnhealthy,
-		&i.UploadedIp,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ModerationStatus,
-		&i.ExpiresAt,
-		&i.ExifData,
-		&i.Phash,
-		&i.OcrText,
-		&i.StoredObjectID,
-	)
-	return i, err
+type LockImagesForMoveRow struct {
+	ID      int64       `json:"id"`
+	AlbumID pgtype.Int8 `json:"album_id"`
+}
+
+func (q *Queries) LockImagesForMove(ctx context.Context, arg LockImagesForMoveParams) ([]LockImagesForMoveRow, error) {
+	rows, err := q.db.Query(ctx, lockImagesForMove, arg.UserID, arg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockImagesForMoveRow{}
+	for rows.Next() {
+		var i LockImagesForMoveRow
+		if err := rows.Scan(&i.ID, &i.AlbumID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveImagesToAlbum = `-- name: MoveImagesToAlbum :execrows
+UPDATE images SET album_id = $1, updated_at = NOW()
+WHERE id = ANY($2::bigint[])
+`
+
+type MoveImagesToAlbumParams struct {
+	AlbumID  pgtype.Int8 `json:"album_id"`
+	ImageIds []int64     `json:"image_ids"`
+}
+
+func (q *Queries) MoveImagesToAlbum(ctx context.Context, arg MoveImagesToAlbumParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveImagesToAlbum, arg.AlbumID, arg.ImageIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateImageExpiration = `-- name: UpdateImageExpiration :exec
@@ -955,4 +959,49 @@ type UpdateImagePHashParams struct {
 func (q *Queries) UpdateImagePHash(ctx context.Context, arg UpdateImagePHashParams) error {
 	_, err := q.db.Exec(ctx, updateImagePHash, arg.ID, arg.Phash)
 	return err
+}
+
+const updateImagePermission = `-- name: UpdateImagePermission :one
+UPDATE images SET permission = $2, updated_at = NOW()
+WHERE id = $1 RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id
+`
+
+type UpdateImagePermissionParams struct {
+	ID         int64 `json:"id"`
+	Permission int16 `json:"permission"`
+}
+
+func (q *Queries) UpdateImagePermission(ctx context.Context, arg UpdateImagePermissionParams) (Image, error) {
+	row := q.db.QueryRow(ctx, updateImagePermission, arg.ID, arg.Permission)
+	var i Image
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AlbumID,
+		&i.GroupID,
+		&i.StrategyID,
+		&i.Key,
+		&i.Path,
+		&i.Name,
+		&i.OriginName,
+		&i.SizeBytes,
+		&i.Mimetype,
+		&i.Extension,
+		&i.Md5,
+		&i.Sha1,
+		&i.Width,
+		&i.Height,
+		&i.Permission,
+		&i.IsUnhealthy,
+		&i.UploadedIp,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ModerationStatus,
+		&i.ExpiresAt,
+		&i.ExifData,
+		&i.Phash,
+		&i.OcrText,
+		&i.StoredObjectID,
+	)
+	return i, err
 }

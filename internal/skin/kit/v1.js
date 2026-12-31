@@ -651,6 +651,9 @@
     remove: function (key) {
       return api('/images/' + encodeURIComponent(key), { method: 'DELETE' });
     },
+    batchMove: function (keys, albumId) {
+      return api('/images/batch-move', { method: 'POST', body: { keys: keys, album_id: albumId } });
+    },
     batchRemove: function (keys) {
       return api('/images/batch-delete', { method: 'POST', body: { keys: keys } });
     },

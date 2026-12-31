@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+const adjustAlbumImageCounts = `-- name: AdjustAlbumImageCounts :execrows
+WITH changes AS (
+    SELECT unnest($1::bigint[]) AS album_id,
+           unnest($2::bigint[]) AS delta
+)
+UPDATE albums a SET image_num = a.image_num + c.delta, updated_at = NOW()
+FROM changes c
+WHERE a.id = c.album_id AND a.image_num + c.delta >= 0
+`
+
+type AdjustAlbumImageCountsParams struct {
+	AlbumIds []int64 `json:"album_ids"`
+	Deltas   []int64 `json:"deltas"`
+}
+
+func (q *Queries) AdjustAlbumImageCounts(ctx context.Context, arg AdjustAlbumImageCountsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adjustAlbumImageCounts, arg.AlbumIds, arg.Deltas)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countAlbumsByUser = `-- name: CountAlbumsByUser :one
 SELECT COUNT(*) FROM albums
 WHERE user_id = $1
@@ -181,6 +204,37 @@ func (q *Queries) ListAlbumsByUser(ctx context.Context, arg ListAlbumsByUserPara
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockOwnedAlbumsForMove = `-- name: LockOwnedAlbumsForMove :many
+SELECT id FROM albums
+WHERE user_id = $1 AND id = ANY($2::bigint[])
+ORDER BY id FOR NO KEY UPDATE
+`
+
+type LockOwnedAlbumsForMoveParams struct {
+	UserID   int64   `json:"user_id"`
+	AlbumIds []int64 `json:"album_ids"`
+}
+
+func (q *Queries) LockOwnedAlbumsForMove(ctx context.Context, arg LockOwnedAlbumsForMoveParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lockOwnedAlbumsForMove, arg.UserID, arg.AlbumIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

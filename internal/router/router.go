@@ -393,6 +393,7 @@ func New(
 			r.Get("/images/{key}", imageHandler.Get)
 			r.With(middleware.RequireScope("write")).Delete("/images/{key}", imageHandler.Delete)
 			r.With(middleware.RequireScope("write")).Post("/images/batch-delete", imageHandler.BatchDelete)
+			r.With(middleware.RequireScope("write")).Post("/images/batch-move", imageHandler.BatchMove)
 			r.With(middleware.RequireScope("write")).Patch("/images/{key}", imageHandler.Update)
 
 			r.Get("/images/{key}/pipeline", imageHandler.Pipeline)

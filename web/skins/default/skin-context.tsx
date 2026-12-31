@@ -26,6 +26,7 @@ export interface AlbumOption {
   name: string
   intro?: string
   image_num?: number
+  cover_md5?: string
 }
 
 export function imageURL(img: SkinImage): string {

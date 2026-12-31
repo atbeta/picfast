@@ -137,7 +137,8 @@ export function AlbumsPage() {
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {albums.map((a) => {
-              const covers = coversByAlbum.get(a.id) ?? []
+              // Older images can be outside the recent gallery page.
+              const covers = coversByAlbum.get(a.id) ?? (a.cover_md5 ? [`/t/${a.cover_md5}.png`] : [])
               const isEditing = editingId === a.id
               return (
                 <div key={a.id} className="pf-skin-mat group flex flex-col overflow-hidden rounded-2xl p-3 transition-all hover:-translate-y-0.5 hover:shadow-lg">

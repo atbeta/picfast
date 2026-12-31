@@ -73,7 +73,7 @@ routes:                  # REQUIRED: non-empty subset of [home, gallery, upload,
 Capability meanings (declare honestly so admins know what your scripts can do):
 - `guest-upload`: anonymous upload via `pf.upload` / `POST /api/v1/upload`.
 - `member-upload`: member upload via `pf.upload` / `POST /api/v1/images`.
-- `library-write`: deletes or modifies images/albums/tags (`pf.images.remove/update/batchRemove`, `pf.albums.*`, `pf.tags.*`).
+- `library-write`: deletes or modifies images/albums/tags (`pf.images.remove/update/batchMove/batchRemove`, `pf.albums.*`, `pf.tags.*`).
 
 Zip install rules enforced by server:
 - zip root contains `skin.yaml` directly, OR a single outer folder containing `skin.yaml`.
@@ -167,6 +167,7 @@ All methods use same-origin cookie auth and localStorage `token`/`refresh_token`
   - `pf.images.publicGet(key)` -> `GET /public/images/{key}` (works logged-out for public images; use as fallback on public detail pages: `pf.images.get(key).catch(() => pf.images.publicGet(key))`).
   - `pf.images.update(key, { permission?, album_id? })` -> `PATCH /images/{key}` (`permission`: 1 public / 0 private). Omitted `album_id` keeps the current album; explicit `album_id: null` removes the image from its album (decrements album image_num); numeric `album_id` assigns/moves the image and must be an album owned by the current user (otherwise HTTP 400).
   - `pf.images.remove(key)` -> `DELETE /images/{key}` (owner only).
+  - `pf.images.batchMove(keys: string[], albumId: number | null)` -> `POST /images/batch-move` with `{ keys, album_id }`. Send 1 to 200 keys. Use null to remove from albums. The entire request fails if any image or target album is unavailable to the owner. The result counts distinct keys as `moved` or `unchanged`.
   - `pf.images.batchRemove(keys: string[])` -> `POST /images/batch-delete` with `{ keys }` (1..200 keys max).
   - `pf.albums.list({ page?, page_size? }?)` -> paginated `{ items, total, page, size, total_pages }`, item `{ id, name, intro, image_num, created_at }`.
   - `pf.albums.create({ name, intro? })`, `pf.albums.update(id, { name?, intro? })`, `pf.albums.remove(id)`.

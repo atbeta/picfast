@@ -47,3 +47,17 @@ UPDATE users SET album_num = album_num + 1, updated_at = NOW() WHERE id = $1;
 
 -- name: DecrementUserAlbumNum :exec
 UPDATE users SET album_num = album_num - 1, updated_at = NOW() WHERE id = $1 AND album_num > 0;
+
+-- name: LockOwnedAlbumsForMove :many
+SELECT id FROM albums
+WHERE user_id = $1 AND id = ANY(sqlc.arg(album_ids)::bigint[])
+ORDER BY id FOR NO KEY UPDATE;
+
+-- name: AdjustAlbumImageCounts :execrows
+WITH changes AS (
+    SELECT unnest(sqlc.arg(album_ids)::bigint[]) AS album_id,
+           unnest(sqlc.arg(deltas)::bigint[]) AS delta
+)
+UPDATE albums a SET image_num = a.image_num + c.delta, updated_at = NOW()
+FROM changes c
+WHERE a.id = c.album_id AND a.image_num + c.delta >= 0;

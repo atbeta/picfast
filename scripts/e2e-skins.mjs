@@ -795,17 +795,58 @@ async function main() {
     check(await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       'Expanded filters and batch actions fit a narrow mobile gallery')
     await pp.setViewportSize({ width: 1360, height: 900 })
+    const moveButton = pp.getByTestId('gallery-move')
+    const moveURL = '**/api/v1/images/batch-move'
+    const moves = []
+    const observeMove = (req) => {
+      if (req.url().endsWith('/api/v1/images/batch-move') || (req.method() === 'PATCH' && req.url().includes('/api/v1/images/'))) {
+        moves.push(req.method())
+      }
+    }
+    const albumState = () => pp.evaluate(async (id) => {
+      const pf = window.PicFastKit
+      const album = (await pf.albums.list({ page_size: 100 })).items.find((a) => a.id === id)
+      return { count: album.image_num, cover: album.cover_md5, total: (await pf.images.list({ album_id: id })).total }
+    }, newAlbId)
     await pp.getByTestId('gallery-destination').selectOption(String(newAlbId))
-    await pp.getByTestId('gallery-move').click()
+    const beforeMove = await albumState()
+    // Simulate a selection containing an image that disappeared after listing.
+    await pp.route(moveURL, (route) => {
+      const body = route.request().postDataJSON()
+      body.keys.push('missing-e2e-image')
+      return route.continue({ postData: JSON.stringify(body) })
+    }, { times: 1 })
+    const [failedMove] = await Promise.all([pp.waitForResponse(moveURL), moveButton.click()])
+    await pp.locator('[data-testid="gallery-batch"][aria-busy="false"]').waitFor()
+    check(failedMove.status() === 404 && await moveButton.isEnabled() && (await albumState()).total === beforeMove.total,
+      'Invalid batch keeps the selection for retry and moves no images')
+    pp.on('request', observeMove)
+    await moveButton.click()
     await batch.waitFor({ state: 'detached' })
-    const moved = await pp.evaluate(async (id) => (await window.PicFastKit.images.list({ album_id: id })).total, newAlbId)
-    check(moved >= 3, 'Move updates the album for each selected image')
+    const moved = await albumState()
+    check(moved.total >= 3 && moved.total === moved.count && !!moved.cover, 'Batch move updates the album count and cover')
+    // The moved photos need not appear on the recent-images page.
+    const albumPage = await pCtx.newPage()
+    await albumPage.route('**/api/v1/images?*', (route) => route.fulfill({
+      json: { status: true, data: { total: 0, items: [] } },
+    }))
+    await albumPage.goto(BASE + '/albums', { waitUntil: 'networkidle' })
+    const coverLink = albumPage.locator('a[href="/gallery?album_id=' + newAlbId + '"]').first()
+    const cover = coverLink.locator('img')
+    check(await cover.count() === 1 && await cover.evaluate((el) => el.naturalWidth > 0),
+      'Album shows a cover even when the moved images are outside the latest page')
     await selectPage.click()
     await pp.getByTestId('gallery-destination').selectOption('none')
-    await pp.getByTestId('gallery-move').click()
+    await moveButton.click()
     await batch.waitFor({ state: 'detached' })
-    const remaining = await pp.evaluate(async (id) => (await window.PicFastKit.images.list({ album_id: id })).total, newAlbId)
-    check(remaining === 0, 'Removing selected images from the album keeps the originals')
+    pp.off('request', observeMove)
+    const remaining = await albumState()
+    check(remaining.total === 0 && remaining.count === 0 && !remaining.cover, 'Removing selected images clears the count and cover')
+    check(moves.join(',') === 'POST,POST', 'Each gallery batch uses one request without individual patches')
+    await albumPage.reload({ waitUntil: 'networkidle' })
+    await coverLink.waitFor()
+    check(await cover.count() === 0, 'The empty album has no stale cover after reload')
+    await albumPage.close()
 
     // Dark mode screenshot of native gallery
     await pp.evaluate(() => window.PicFastKit.setTheme('dark'))

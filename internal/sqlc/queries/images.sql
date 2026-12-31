@@ -18,13 +18,18 @@ SELECT pg_advisory_xact_lock(727005, hashtext(sqlc.arg(content_md5)::text));
 -- name: DeleteImageByKey :exec
 DELETE FROM images WHERE key = $1;
 
--- name: UpdateImage :one
-UPDATE images SET
-    album_id = $2,
-    permission = $3,
-    updated_at = NOW()
-WHERE id = $1
-RETURNING *;
+-- name: UpdateImagePermission :one
+UPDATE images SET permission = $2, updated_at = NOW()
+WHERE id = $1 RETURNING *;
+
+-- name: LockImagesForMove :many
+SELECT id, album_id FROM images
+WHERE user_id = $1 AND key = ANY(sqlc.arg(keys)::varchar[])
+ORDER BY id FOR UPDATE;
+
+-- name: MoveImagesToAlbum :execrows
+UPDATE images SET album_id = $1, updated_at = NOW()
+WHERE id = ANY(sqlc.arg(image_ids)::bigint[]);
 
 -- name: ListImagesByUser :many
 SELECT

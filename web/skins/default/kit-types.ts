@@ -90,6 +90,7 @@ export interface KitAlbum {
   name: string
   intro: string
   image_num: number
+  cover_md5?: string
   created_at: string
 }
 
@@ -141,6 +142,7 @@ export interface PicFastKit {
     publicGet: (key: string) => Promise<KitImageResponse>
     update: (key: string, patch: { permission?: number; album_id?: number | null }) => Promise<KitImageResponse>
     remove: (key: string) => Promise<Record<string, never>>
+    batchMove: (keys: string[], albumId: number | null) => Promise<{ moved: number; unchanged: number }>
     batchRemove: (keys: string[]) => Promise<{ deleted: number; failed: number }>
   }
   albums: {

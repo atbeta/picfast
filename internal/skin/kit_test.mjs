@@ -206,11 +206,20 @@ async function run() {
 
     // Batch delete & tags & strategies endpoints
     env.setFetchHandler(async (url, init) => {
+      if (url === '/api/v1/images/batch-move') return { status: 200, body: { status: true, data: { moved: 1, unchanged: 1 } } }
       if (url === '/api/v1/images/batch-delete') return { status: 200, body: { status: true, data: { deleted: 2 } } }
       if (url === '/api/v1/tags') return { status: 200, body: { status: true, data: [{ id: 1, name: 'sky' }] } }
       if (url === '/api/v1/strategies') return { status: 200, body: { status: true, data: [{ id: 4, name: 'local', strategy_type: 'local' }] } }
       throw new Error('unexpected url ' + url + ' ' + init.method)
     })
+    for (const albumId of [9, null]) {
+      const result = await env.kit.images.batchMove(['k1', 'k2'], albumId)
+      assert.equal(result.moved, 1)
+      assert.equal(result.unchanged, 1)
+      const move = env.requests.at(-1)
+      assert.equal(move.method, 'POST')
+      assert.deepEqual(JSON.parse(move.body), { keys: ['k1', 'k2'], album_id: albumId })
+    }
     await env.kit.images.batchRemove(['k1', 'k2'])
     const tagList = await env.kit.tags.list()
     assert.ok(Array.isArray(tagList) && tagList[0].name === 'sky', 'tags.list returns array from data')

@@ -20,6 +20,7 @@ const AUDIT_ACTION_FILTER_CODES = [
   'image.delete',
   'image.update',
   'image.batch_delete',
+  'image.batch_move',
   'api_token.create',
   'api_token.delete',
   'admin.auth.login.success',

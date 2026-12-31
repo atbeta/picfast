@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Trash2, Image as ImageIcon, ChevronLeft, ChevronRight, Check, Download, Copy, Filter, X } from 'lucide-react'
 
-import { deleteImage, getImage, listImages, updateImage, listAlbums, batchDeleteImages } from '@/lib/console-api'
+import { deleteImage, getImage, listImages, updateImage, listAlbums, batchDeleteImages, batchMoveImages } from '@/lib/console-api'
 import type { ImageItem, Album } from '@/lib/console-api'
 import { extractErrorMessage, logError } from '@/lib/error-handler'
 import { formatFileSize } from '@/lib/upload'
@@ -103,13 +103,18 @@ export function ImagesPage() {
     }
   }
 
+  const refreshAlbums = () => Promise.all([
+    qc.invalidateQueries({ queryKey: ['images'] }),
+    qc.invalidateQueries({ queryKey: ['albums'] }),
+  ])
+
   const changeAlbum = async (albumId: string) => {
     if (!detail) return
     try {
       const id = albumId === 'none' ? null : Number(albumId)
-      await updateImage(detail.key, { album_id: id ?? undefined })
-      setDetail({ ...detail, album_id: id })
-      await qc.invalidateQueries({ queryKey: ['images'] })
+      const updated = await updateImage(detail.key, { album_id: id })
+      setDetail({ ...detail, album_id: updated.album_id })
+      await refreshAlbums()
       toast.success(t('images.updateSuccess', { defaultValue: '更新成功' }))
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err, t('images.updateFailed', { defaultValue: '更新失败' })))
@@ -226,28 +231,19 @@ export function ImagesPage() {
   }
 
   const batchChangeAlbum = async (val: string) => {
-    if (val === 'none') return
+    if (val === 'none' || batchProcessing || !selectedKeys.size) return
     setBatchProcessing(true)
-    const targetAlbumId = Number(val)
-    let success = 0
-    let failed = 0
-    for (const key of selectedKeys) {
-      try {
-        await updateImage(key, { album_id: targetAlbumId ?? undefined })
-        success++
-      } catch (err: unknown) {
-        logError('images.batchMove', err)
-        failed++
-      }
+    try {
+      const { moved } = await batchMoveImages([...selectedKeys], val === 'clear' ? null : Number(val))
+      setSelectedKeys(new Set())
+      toast.success(moved ? t('skin.moved', { count: moved }) : t('skin.albumUnchanged'))
+      await refreshAlbums()
+    } catch (err: unknown) {
+      logError('images.batchMove', err)
+      toast.error(t('skin.batchMoveFailed'))
+    } finally {
+      setBatchProcessing(false)
     }
-    setBatchProcessing(false)
-    setSelectedKeys(new Set())
-    if (failed === 0) {
-      toast.success(t('images.batchMoveSuccess', { defaultValue: `成功移动 ${success} 张图片` }))
-    } else {
-      toast.error(t('images.batchMovePartial', { defaultValue: `移动完成：成功 ${success} 张，失败 ${failed} 张` }))
-    }
-    await qc.invalidateQueries({ queryKey: ['images'] })
   }
 
   const batchCopyLinks = async (mode: 'markdown' | 'html') => {
@@ -453,16 +449,18 @@ export function ImagesPage() {
             <Select
               value="none"
               items={{
-                none: t('images.batchMove', { defaultValue: '批量移动至...' }),
+                none: t('skin.batchMove'),
+                clear: t('skin.removeFromAlbum'),
                 ...Object.fromEntries(albums.map((a) => [a.id.toString(), a.name])),
               }}
               onValueChange={(val) => val !== null && batchChangeAlbum(val as string)}
             >
               <SelectTrigger className="h-9 w-[150px] shrink-0 sm:h-8 sm:w-[160px] text-xs font-medium border-primary/20 bg-background hover:bg-muted" disabled={selectedKeys.size === 0 || batchProcessing}>
-                <SelectValue placeholder={t('images.batchMove', { defaultValue: '批量移动至...' })} />
+                <SelectValue placeholder={t('skin.batchMove')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none" disabled>{t('images.batchMove', { defaultValue: '批量移动至...' })}</SelectItem>
+                <SelectItem value="none" disabled>{t('skin.batchMove')}</SelectItem>
+                <SelectItem value="clear">{t('skin.removeFromAlbum')}</SelectItem>
                 {albums.map(a => (
                   <SelectItem key={a.id} value={a.id.toString()}>{a.name}</SelectItem>
                 ))}

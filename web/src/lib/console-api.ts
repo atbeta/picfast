@@ -56,6 +56,11 @@ export async function deleteImage(key: string): Promise<void> {
   await api.delete(`/images/${encodeURIComponent(key)}`)
 }
 
+export async function batchMoveImages(keys: string[], albumId: number | null) {
+  const res = await api.post<ApiResponse<{ moved: number; unchanged: number }>>('/images/batch-move', { keys, album_id: albumId })
+  return res.data.data
+}
+
 export async function batchDeleteImages(keys: string[]): Promise<{ deleted: number; failed: number }> {
   const res = await api.post<ApiResponse<{ deleted: number; failed: number }>>('/images/batch-delete', { keys })
   return res.data.data
@@ -66,7 +71,7 @@ export async function getImage(key: string): Promise<ImageItem> {
   return res.data.data
 }
 
-export async function updateImage(key: string, data: { album_id?: number; permission?: number }): Promise<ImageItem> {
+export async function updateImage(key: string, data: { album_id?: number | null; permission?: number }): Promise<ImageItem> {
   const res = await api.patch<ApiResponse<ImageItem>>(`/images/${encodeURIComponent(key)}`, data)
   return res.data.data
 }

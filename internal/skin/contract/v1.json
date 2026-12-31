@@ -16,7 +16,7 @@
   "capabilities": [
     { "id": "guest-upload", "description": "Anonymous visitors can upload images (POST /api/v1/upload or pf.upload when logged out)." },
     { "id": "member-upload", "description": "Logged-in members can upload images (POST /api/v1/images or pf.upload when logged in)." },
-    { "id": "library-write", "description": "Deletes or modifies images, albums, or tags (pf.images.remove/update/batchRemove, pf.albums.*, pf.tags.create/...)." }
+    { "id": "library-write", "description": "Deletes or modifies images, albums, or tags (pf.images.remove/update/batchMove/batchRemove, pf.albums.*, pf.tags.create/...)." }
   ],
   "csp": {
     "script_src": "'self' 'unsafe-inline' (script-src-attr 'none': inline onclick= handlers are blocked)",
@@ -91,6 +91,7 @@
     { "name": "images.publicGet", "signature": "pf.images.publicGet(key) -> Promise<ImageResponse>", "description": "GET /public/images/{key} (public approved images, works logged-out)." },
     { "name": "images.update", "signature": "pf.images.update(key, { permission?, album_id? }) -> Promise<ImageResponse>", "description": "PATCH /images/{key}. permission 1 public / 0 private. Omitted fields stay unchanged. Set album_id to null to remove the image from its album." },
     { "name": "images.remove", "signature": "pf.images.remove(key) -> Promise<{}>", "description": "DELETE /images/{key} (owner only)." },
+    { "name": "images.batchMove", "signature": "pf.images.batchMove(keys: string[], albumId: number | null) -> Promise<{moved: number, unchanged: number}>", "description": "POST /images/batch-move. Move 1..200 owner keys atomically. Pass null to clear the album. Counts refer to distinct keys." },
     { "name": "images.batchRemove", "signature": "pf.images.batchRemove(keys: string[]) -> Promise<{deleted: number, failed: number}>", "description": "POST /images/batch-delete with { keys } (1..200 keys, owner only)." },
     { "name": "albums.list", "signature": "pf.albums.list({ page?, page_size? }?) -> Promise<{items, total, page, size, total_pages}>", "description": "Paginated albums; items {id, name, intro, image_num, created_at}." },
     { "name": "albums.create", "signature": "pf.albums.create({ name, intro? }) -> Promise<Album>", "description": "POST /albums." },

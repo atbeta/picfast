@@ -31,6 +31,9 @@ async function downloadImages(images: SkinImage[]) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 60000)
 }
 
+// Replace the failure on retry and keep upload queue controls accessible.
+const moveToast = { id: 'gallery-move', position: 'top-center' } as const
+
 interface BatchProps {
   images: SkinImage[]
   albums: AlbumOption[]
@@ -68,23 +71,15 @@ export function GalleryBatch({ images, albums, format, busy, setBusy, clear }: B
         if (result.failed) toast.error(t('images.batchDeletePartial'))
         else toast.success(t('skin.deleteSuccessSimple'))
       } else {
-        const album_id = destination === 'none' ? null : Number(destination)
-        let failed = 0
-        for (const image of images) {
-          try {
-            await kit.images.update(image.key, { album_id })
-          } catch {
-            failed++
-          }
-        }
-        if (failed) toast.error(t('skin.moveFailed', { count: failed }))
-        else toast.success(t('skin.moved', { count }))
+        const target = destination === 'none' ? null : Number(destination)
+        const { moved } = await kit.images.batchMove(images.map((image) => image.key), target)
+        toast.success(moved ? t('skin.moved', { count: moved }) : t('skin.albumUnchanged'), moveToast)
       }
       clear()
       await refreshGallery(qc)
     } catch {
-      const errors = { copy: 'skin.copyFailed', download: 'skin.downloadFailed', move: 'skin.saveFailed', delete: 'skin.deleteFailed' }
-      toast.error(t(errors[action]))
+      const errors = { copy: 'skin.copyFailed', download: 'skin.downloadFailed', move: 'skin.batchMoveFailed', delete: 'skin.deleteFailed' }
+      toast.error(t(errors[action]), action === 'move' ? moveToast : undefined)
     } finally {
       setBusy(false)
     }

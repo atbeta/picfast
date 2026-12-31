@@ -57,7 +57,7 @@ preview: preview.jpg   # 可选，必须是皮肤目录下的单个文件名（.
 - `capabilities` 含义（仅作告知展示，不改变权限边界）：
   - `guest-upload`：支持匿名访客上传（`pf.upload` 未登录时走 `POST /api/v1/upload`）。
   - `member-upload`：支持登录成员上传（`POST /api/v1/images`）。
-  - `library-write`：会删除或修改图片、相册或标签（如 `pf.images.remove/update/batchRemove`、`pf.albums.*`、`pf.tags.*`）。
+  - `library-write`：会删除或修改图片、相册或标签（如 `pf.images.remove/update/batchMove/batchRemove`、`pf.albums.*`、`pf.tags.*`）。
 - 兼容协商：服务器当前 `skin_api = 1`。当 `min_skin_api <= 1 <= max_skin_api` 时皮肤可用，否则整站自动回落默认皮肤并在后台标记“版本不兼容”。
 - **路由分发与单入口**：声明在 `routes` 里的多个路由默认使用同一个 `entry` HTML（例如 `index.html`）。服务端在每个请求里把 `pf.boot.route` 设为当前路由类型（`home`..`image`），皮肤在 JS 里 `switch (pf.boot.route)` 渲染对应页面即可。页面间推荐用普通 `<a href="/gallery">` 根绝对路径跳转，服务端会逐路由选择皮肤或回落默认皮肤。
 
@@ -161,6 +161,7 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
   - `publicGet(key)` -> `GET /public/images/{key}`：未登录也可读取公开图。详情页兼容写法：`pf.images.get(key).catch(() => pf.images.publicGet(key))`。
   - `update(key, { permission, album_id })` -> `PATCH /images/{key}`（`permission` 1 公开 / 0 私有；省略 `album_id` 保持不变，传 `album_id: null` 移出相册，传正整数 `album_id` 移入本人拥有的相册——非本人相册会返回 400）。
   - `remove(key)` -> `DELETE /images/{key}`（仅所有者）。
+  - `batchMove(keys: string[], albumId: number | null)` -> `POST /images/batch-move`。一次传入 1 到 200 个图片 key，传 `null` 表示移出相册。图片和目标相册都必须属于当前用户。任一项失败时整批回滚。返回的 `moved` 和 `unchanged` 按去重后的图片统计。
   - `batchRemove(keys: string[])` -> `POST /images/batch-delete`（请求体 `{ keys }`，1..200 个 key，仅所有者）。
 - 相册 `pf.albums`：`list({ page, page_size })`（分页）、`create({ name, intro? })`、`update(id, { name?, intro? })`（PUT）、`remove(id)`。相册项 `{ id, name, intro, image_num, created_at }`。
 - 标签 `pf.tags`：`list()`（**返回普通数组 `Tag[]`，不是分页对象**，元素 `{ id, name, type, ... }`）、`create({ name, type? })`、`forImage(imageId)`、`addToImage(imageId, tagId)`、`removeFromImage(imageId, tagId)`。用户侧没有标签重命名/删除接口。

@@ -453,6 +453,40 @@ func (h *ImageHandler) Update(w http.ResponseWriter, r *http.Request) {
 	Success(w, imageResponse(updated, links))
 }
 
+func (h *ImageHandler) BatchMove(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(domain.ContextKeyUserID).(int64)
+	if !ok {
+		Fail(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	var req struct {
+		Keys    []string        `json:"keys"`
+		AlbumID optionalAlbumID `json:"album_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.AlbumID.Set ||
+		(req.AlbumID.Value != nil && *req.AlbumID.Value <= 0) {
+		Fail(w, http.StatusBadRequest, "album_id is required and must be a positive integer or null")
+		return
+	}
+	result, err := service.BatchMoveImages(r.Context(), h.pool, userID, req.Keys, domain.PgInt8Ptr(req.AlbumID.Value))
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidMoveKeys), errors.Is(err, service.ErrInvalidAlbum):
+			Fail(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, service.ErrImageNotFound):
+			Fail(w, http.StatusNotFound, err.Error())
+		default:
+			slog.Error("batch move failed", "error", err)
+			Fail(w, http.StatusInternalServerError, "failed to move images")
+		}
+		return
+	}
+	writeAuditLog(h.db, r, "image.batch_move", "image", "", "", map[string]any{
+		"album_id": req.AlbumID.Value, "moved": result.Moved, "unchanged": result.Unchanged,
+	})
+	Success(w, result)
+}
+
 type batchDeleteRequest struct {
 	Keys []string `json:"keys"`
 }

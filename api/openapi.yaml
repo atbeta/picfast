@@ -686,6 +686,66 @@ paths:
                       data:
                         $ref: "#/components/schemas/ImageResponse"
 
+  /images/batch-move:
+    post:
+      tags: [images]
+      summary: Move selected images into or out of an album
+      description: |
+        The caller must own every image and the destination album. API tokens
+        require write scope. The entire batch commits or rolls back together.
+        Repeated keys count once. The 200-key limit applies before deduplication.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keys, album_id]
+              properties:
+                keys:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: string
+                    minLength: 1
+                album_id:
+                  type: integer
+                  format: int64
+                  nullable: true
+                  minimum: 1
+                  description: Destination album ID. Pass null to remove the images from their albums.
+      responses:
+        "200":
+          description: Counts of distinct images after the move
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [moved, unchanged]
+                        properties:
+                          moved:
+                            type: integer
+                            description: Images whose album changed.
+                          unchanged:
+                            type: integer
+                            description: Images already at the requested destination.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: One or more images are missing or belong to someone else.
+
   /images/batch-delete:
     post:
       tags: [images]
@@ -2359,6 +2419,9 @@ components:
         image_num:
           type: integer
           format: int64
+        cover_md5:
+          type: string
+          description: Album lists include the latest image digest or an empty string for an empty album.
         created_at:
           type: string
           format: date-time
