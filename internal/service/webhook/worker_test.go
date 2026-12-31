@@ -285,3 +285,53 @@ func TestRunOnceReleasesLockWhileOCRRuns(t *testing.T) {
 		t.Fatal("second RunOnce skipped while first was still running OCR: lock outlived the pass")
 	}
 }
+
+func TestOutboxFanoutIsAtomicAndRetryable(t *testing.T) {
+	pool, q := testutil.SetupDB(t)
+	ctx := t.Context()
+	worker := newTestWorker(t, q, pool, "https://example.com/hook")
+	event, err := q.GetOutboxEventByKey(ctx, "key-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO webhooks(user_id,name,url,secret_hash,events)
+ SELECT user_id,'second',url,secret_hash,events FROM webhooks`); err != nil {
+		t.Fatal(err)
+	}
+	hooks, err := q.ListEnabledWebhooks(ctx)
+	if err != nil || len(hooks) != 2 {
+		t.Fatalf("hooks=%d err=%v", len(hooks), err)
+	}
+	if _, err := pool.Exec(ctx, fmt.Sprintf("ALTER TABLE webhook_deliveries ADD CONSTRAINT fail_second CHECK (webhook_id <> %d)", hooks[1].ID)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status string, count int64) {
+		t.Helper()
+		got, err := q.GetOutboxEventByID(ctx, event.ID)
+		if err != nil || got.Status != status {
+			t.Fatalf("status=%s want=%s err=%v", got.Status, status, err)
+		}
+		for _, hook := range hooks {
+			n, err := q.CountWebhookDeliveriesByWebhook(ctx, hook.ID)
+			if err != nil || n != count {
+				t.Fatalf("deliveries=%d want=%d err=%v", n, count, err)
+			}
+		}
+	}
+	res, err := worker.RunOnce(ctx)
+	if err == nil || res.OutboxProcessed != 0 || res.DeliveriesAttempted != 0 {
+		t.Fatalf("expected failed fanout, got %+v %v", res, err)
+	}
+	check("pending", 0)
+	if _, err := pool.Exec(ctx, "ALTER TABLE webhook_deliveries DROP CONSTRAINT fail_second"); err != nil {
+		t.Fatal(err)
+	}
+	// Reproduce a partially populated queue left by older versions.
+	if err := q.EnsureWebhookDelivery(ctx, sqlc.EnsureWebhookDeliveryParams{WebhookID: hooks[0].ID, OutboxEventID: event.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.createEventDeliveries(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	check("dispatched", 1)
+}

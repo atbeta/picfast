@@ -48,3 +48,8 @@ WHERE id = $1;
 DELETE FROM webhook_deliveries
 WHERE status IN ('delivered', 'dead')
   AND created_at < NOW() - make_interval(days => $1);
+
+-- name: EnsureWebhookDelivery :exec
+INSERT INTO webhook_deliveries (webhook_id, outbox_event_id, request_headers)
+VALUES ($1, $2, '{}'::jsonb)
+ON CONFLICT (webhook_id, outbox_event_id) DO NOTHING;

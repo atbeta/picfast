@@ -3,6 +3,7 @@ package webhook
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -132,7 +133,7 @@ func (w *Worker) processOutbox(ctx context.Context, res *Result, ocrWG *sync.Wai
 	if err != nil {
 		return err
 	}
-	res.OutboxProcessed += len(events)
+	var dispatchErr error
 	if len(events) == outboxBatchSize {
 		res.More = true
 	}
@@ -144,6 +145,12 @@ func (w *Worker) processOutbox(ctx context.Context, res *Result, ocrWG *sync.Wai
 	ocrSem := make(chan struct{}, w.ocrConcurrency)
 
 	for _, event := range events {
+		if err := w.createEventDeliveries(ctx, event); err != nil {
+			slog.Warn("webhook worker: create deliveries failed", "event_id", event.ID, "error", err)
+			dispatchErr = errors.Join(dispatchErr, err)
+			continue
+		}
+		res.OutboxProcessed++
 		if w.enableOCR {
 			event := event
 			ocrWG.Add(1)
@@ -154,63 +161,32 @@ func (w *Worker) processOutbox(ctx context.Context, res *Result, ocrWG *sync.Wai
 				w.ocrFunc(w.db, event)
 			}()
 		}
-
-		if err := w.createEventDeliveries(ctx, event); err != nil {
-			slog.Warn("webhook worker: create deliveries failed", "event_id", event.ID, "error", err)
-		}
 	}
-
-	return nil
+	return dispatchErr
 }
 
 func (w *Worker) createEventDeliveries(ctx context.Context, event sqlc.OutboxEvent) error {
-	allWebhooks, err := w.db.ListEnabledWebhooks(ctx)
-	if err != nil {
-		return err
-	}
-
-	if len(allWebhooks) == 0 {
-		w.db.MarkOutboxEventDispatched(ctx, event.ID)
-		return nil
-	}
-
-	var matchingWebhooks []sqlc.Webhook
-	for _, wh := range allWebhooks {
-		if !eventOwnerMatches(event, wh) {
-			continue
-		}
-		var subscribed []string
-		if err := json.Unmarshal(wh.Events, &subscribed); err != nil {
-			continue
-		}
-		if len(subscribed) == 0 {
-			continue
-		}
-		if EventMatches(subscribed, event.Type) {
-			matchingWebhooks = append(matchingWebhooks, wh)
-		}
-	}
-
-	if len(matchingWebhooks) == 0 {
-		w.db.MarkOutboxEventDispatched(ctx, event.ID)
-		return nil
-	}
-
-	headersJSON, _ := json.Marshal(map[string]string{})
-
-	for _, wh := range matchingWebhooks {
-		_, err := w.db.CreateWebhookDelivery(ctx, sqlc.CreateWebhookDeliveryParams{
-			WebhookID:      wh.ID,
-			OutboxEventID:  event.ID,
-			RequestHeaders: headersJSON,
-		})
+	// Commit the complete set or leave the event pending. Older versions may
+	// already have inserted some rows, including successfully delivered ones.
+	return sqlc.RunInTx(ctx, w.pool, func(q *sqlc.Queries) error {
+		hooks, err := q.ListEnabledWebhooks(ctx)
 		if err != nil {
-			slog.Warn("webhook worker: failed to create delivery", "webhook_id", wh.ID, "event_id", event.ID, "error", err)
+			return err
 		}
-	}
-
-	w.db.MarkOutboxEventDispatched(ctx, event.ID)
-	return nil
+		for _, wh := range hooks {
+			if !eventOwnerMatches(event, wh) {
+				continue
+			}
+			var subscribed []string
+			if err := json.Unmarshal(wh.Events, &subscribed); err != nil || len(subscribed) == 0 || !EventMatches(subscribed, event.Type) {
+				continue
+			}
+			if err := q.EnsureWebhookDelivery(ctx, sqlc.EnsureWebhookDeliveryParams{WebhookID: wh.ID, OutboxEventID: event.ID}); err != nil {
+				return err
+			}
+		}
+		return q.MarkOutboxEventDispatched(ctx, event.ID)
+	})
 }
 
 func eventOwnerMatches(event sqlc.OutboxEvent, wh sqlc.Webhook) bool {

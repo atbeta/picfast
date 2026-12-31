@@ -72,6 +72,22 @@ func (q *Queries) DeleteOldWebhookDeliveries(ctx context.Context, days int32) (i
 	return result.RowsAffected(), nil
 }
 
+const ensureWebhookDelivery = `-- name: EnsureWebhookDelivery :exec
+INSERT INTO webhook_deliveries (webhook_id, outbox_event_id, request_headers)
+VALUES ($1, $2, '{}'::jsonb)
+ON CONFLICT (webhook_id, outbox_event_id) DO NOTHING
+`
+
+type EnsureWebhookDeliveryParams struct {
+	WebhookID     int64       `json:"webhook_id"`
+	OutboxEventID pgtype.UUID `json:"outbox_event_id"`
+}
+
+func (q *Queries) EnsureWebhookDelivery(ctx context.Context, arg EnsureWebhookDeliveryParams) error {
+	_, err := q.db.Exec(ctx, ensureWebhookDelivery, arg.WebhookID, arg.OutboxEventID)
+	return err
+}
+
 const getWebhookDeliveryByID = `-- name: GetWebhookDeliveryByID :one
 SELECT id, webhook_id, outbox_event_id, status, attempt, max_attempts, next_retry_at, request_headers, response_status, response_body, error_message, duration_ms, created_at, completed_at FROM webhook_deliveries WHERE id = $1
 `
