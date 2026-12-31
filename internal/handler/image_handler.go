@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/atbeta/picfast/internal/sqlc"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // extractStrategyURL resolves a direct storage URL from a strategy's configs for non-local strategies.
@@ -49,6 +51,7 @@ func extractStrategyURL(strategyType string, configs []byte) string {
 const defaultMaxUploadBytes = 50 << 20 // 50 MiB
 
 type ImageHandler struct {
+	pool            *pgxpool.Pool
 	db              *sqlc.Queries
 	upload          *service.UploadService
 	deleter         *service.DeleteService
@@ -59,11 +62,11 @@ type ImageHandler struct {
 	maxUploadBytes  int64
 }
 
-func NewImageHandler(db *sqlc.Queries, upload *service.UploadService, deleter *service.DeleteService, baseURL, thumbDir string, cfg *config.Config, auditUploadLogs bool, maxUploadBytes int64) *ImageHandler {
+func NewImageHandler(db *sqlc.Queries, pool *pgxpool.Pool, upload *service.UploadService, deleter *service.DeleteService, baseURL, thumbDir string, cfg *config.Config, auditUploadLogs bool, maxUploadBytes int64) *ImageHandler {
 	if maxUploadBytes <= 0 {
 		maxUploadBytes = defaultMaxUploadBytes
 	}
-	return &ImageHandler{db: db, upload: upload, deleter: deleter, baseURL: baseURL, thumbDir: thumbDir, cfg: cfg, auditUploadLogs: auditUploadLogs, maxUploadBytes: maxUploadBytes}
+	return &ImageHandler{db: db, pool: pool, upload: upload, deleter: deleter, baseURL: baseURL, thumbDir: thumbDir, cfg: cfg, auditUploadLogs: auditUploadLogs, maxUploadBytes: maxUploadBytes}
 }
 
 func (h *ImageHandler) Upload(w http.ResponseWriter, r *http.Request) {
@@ -411,67 +414,33 @@ func (h *ImageHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	img, err := h.db.GetImageByKey(r.Context(), key)
-	if err != nil {
-		Fail(w, http.StatusNotFound, "image not found")
-		return
-	}
-
-	if img.UserID.Int64 != userID {
-		Fail(w, http.StatusForbidden, "not your image")
-		return
-	}
-
 	var req updateImageRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		Fail(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-
-	albumID := img.AlbumID
-	perm := img.Permission
+	patch := service.ImagePatch{Permission: req.Permission}
 	if req.AlbumID.Set {
-		if req.AlbumID.Value == nil {
-			albumID = pgtype.Int8{}
-		} else {
-			aid := *req.AlbumID.Value
-			if aid <= 0 {
-				Fail(w, http.StatusBadRequest, "album_id must be a positive integer or null")
-				return
-			}
-			if !h.albumBelongsToUser(r.Context(), userID, aid) {
-				Fail(w, http.StatusBadRequest, "album not found or not yours")
-				return
-			}
-			albumID = domain.PgInt8(aid)
+		if req.AlbumID.Value != nil && *req.AlbumID.Value <= 0 {
+			Fail(w, http.StatusBadRequest, "album_id must be a positive integer or null")
+			return
 		}
+		albumID := domain.PgInt8Ptr(req.AlbumID.Value)
+		patch.AlbumID = &albumID
 	}
-	if req.Permission != nil {
-		perm = *req.Permission
-	}
-
-	updated, err := h.db.UpdateImage(r.Context(), sqlc.UpdateImageParams{
-		ID:         img.ID,
-		AlbumID:    albumID,
-		Permission: perm,
-	})
+	img, updated, err := service.UpdateImage(r.Context(), h.pool, userID, key, patch)
 	if err != nil {
-		Fail(w, http.StatusInternalServerError, "failed to update image")
+		switch {
+		case errors.Is(err, service.ErrImageNotFound):
+			Fail(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, service.ErrImageOwner):
+			Fail(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, service.ErrInvalidAlbum):
+			Fail(w, http.StatusBadRequest, err.Error())
+		default:
+			Fail(w, http.StatusInternalServerError, "failed to update image")
+		}
 		return
-	}
-
-	// Handle album image count updates if album changed
-	if img.AlbumID != updated.AlbumID {
-		if img.AlbumID.Valid {
-			if err := h.db.DecrementAlbumImageNum(r.Context(), img.AlbumID.Int64); err != nil {
-				slog.Warn("failed to decrement album image count", "error", err, "album_id", img.AlbumID.Int64)
-			}
-		}
-		if updated.AlbumID.Valid {
-			if err := h.db.IncrementAlbumImageNum(r.Context(), updated.AlbumID.Int64); err != nil {
-				slog.Warn("failed to increment album image count", "error", err, "album_id", updated.AlbumID.Int64)
-			}
-		}
 	}
 	writeAuditLog(h.db, r, "image.update", "image", key, updated.OriginName, map[string]any{
 		"before_permission": img.Permission,

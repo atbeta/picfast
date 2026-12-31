@@ -472,6 +472,44 @@ func (q *Queries) GetImageByKey(ctx context.Context, key string) (Image, error) 
 	return i, err
 }
 
+const getImageByKeyForUpdate = `-- name: GetImageByKeyForUpdate :one
+SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images WHERE key = $1 FOR UPDATE
+`
+
+func (q *Queries) GetImageByKeyForUpdate(ctx context.Context, key string) (Image, error) {
+	row := q.db.QueryRow(ctx, getImageByKeyForUpdate, key)
+	var i Image
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AlbumID,
+		&i.GroupID,
+		&i.StrategyID,
+		&i.Key,
+		&i.Path,
+		&i.Name,
+		&i.OriginName,
+		&i.SizeBytes,
+		&i.Mimetype,
+		&i.Extension,
+		&i.Md5,
+		&i.Sha1,
+		&i.Width,
+		&i.Height,
+		&i.Permission,
+		&i.IsUnhealthy,
+		&i.UploadedIp,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ModerationStatus,
+		&i.ExpiresAt,
+		&i.ExifData,
+		&i.Phash,
+		&i.OcrText,
+	)
+	return i, err
+}
+
 const getImagesByMD5 = `-- name: GetImagesByMD5 :many
 SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text FROM images WHERE md5 = $1
 `

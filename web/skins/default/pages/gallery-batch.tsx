@@ -5,6 +5,7 @@ import { downloadZip } from 'client-zip'
 import { Copy, Download, FolderInput, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { refreshGallery } from './gallery-cache'
 import { Button } from '@/components/ui/button'
 import { getKit } from '../kit-types'
 import type { AlbumOption, SkinImage } from '../skin-context'
@@ -80,9 +81,7 @@ export function GalleryBatch({ images, albums, format, busy, setBusy, clear }: B
         else toast.success(t('skin.moved', { count }))
       }
       clear()
-      await Promise.all(['skin-images', 'skin-albums', 'skin-album-cover-images'].map(
-        (key) => qc.invalidateQueries({ queryKey: [key] }),
-      ))
+      await refreshGallery(qc)
     } catch {
       const errors = { copy: 'skin.copyFailed', download: 'skin.downloadFailed', move: 'skin.saveFailed', delete: 'skin.deleteFailed' }
       toast.error(t(errors[action]))

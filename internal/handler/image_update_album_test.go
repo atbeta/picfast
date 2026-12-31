@@ -144,3 +144,59 @@ func TestListImagesPermissionFilter(t *testing.T) {
 		t.Fatalf("expected at least 2 images without filter, got %d", totalAll)
 	}
 }
+
+func TestImageMoveRollsBackWhenCountFails(t *testing.T) {
+	env := newTestEnv(t)
+	group, _, user := env.seedSetup(t)
+	token := env.generateToken(t, user.ID, domain.RoleUser, group.ID)
+	key := uploadAndGetKey(t, env, token)
+	ctx := t.Context()
+	album, err := env.DB.CreateAlbum(ctx, sqlc.CreateAlbumParams{UserID: user.ID, Name: "rollback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Pool.Exec(ctx, "ALTER TABLE albums ADD CONSTRAINT reject_move CHECK (image_num=0)"); err != nil {
+		t.Fatal(err)
+	}
+	req := env.authReq(t, http.MethodPatch, "/api/v1/images/"+key, map[string]int64{"album_id": album.ID}, user.ID, domain.RoleUser, group.ID)
+	if rec := doReq(env.Router, req); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("unexpected response %d %s", rec.Code, rec.Body.String())
+	}
+	img, err := env.DB.GetImageByKey(ctx, key)
+	if err != nil || img.AlbumID.Valid {
+		t.Fatalf("move was not rolled back: %v %v", img.AlbumID, err)
+	}
+}
+
+func TestConcurrentMovesKeepCountsAndPermission(t *testing.T) {
+	env := newTestEnv(t)
+	group, _, user := env.seedSetup(t)
+	key := uploadAndGetKey(t, env, env.generateToken(t, user.ID, domain.RoleUser, group.ID))
+	ctx := t.Context()
+	album, err := env.DB.CreateAlbum(ctx, sqlc.CreateAlbumParams{UserID: user.ID, Name: "concurrent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests []*http.Request
+	for range 5 {
+		requests = append(requests, env.authReq(t, http.MethodPatch, "/api/v1/images/"+key, map[string]int64{"album_id": album.ID}, user.ID, domain.RoleUser, group.ID))
+	}
+	requests = append(requests, env.authReq(t, http.MethodPatch, "/api/v1/images/"+key, map[string]int{"permission": 0}, user.ID, domain.RoleUser, group.ID))
+	codes := make(chan int, len(requests))
+	for _, req := range requests {
+		go func() { codes <- doReq(env.Router, req).Code }()
+	}
+	for range requests {
+		if code := <-codes; code != http.StatusOK {
+			t.Errorf("unexpected PATCH status %d", code)
+		}
+	}
+	img, err := env.DB.GetImageByKey(ctx, key)
+	if err != nil || img.AlbumID.Int64 != album.ID || img.Permission != 0 {
+		t.Fatalf("unexpected image album=%v permission=%d err=%v", img.AlbumID, img.Permission, err)
+	}
+	got, err := env.DB.GetAlbumByID(ctx, album.ID)
+	if err != nil || got.ImageNum != 1 {
+		t.Fatalf("image count=%d err=%v", got.ImageNum, err)
+	}
+}

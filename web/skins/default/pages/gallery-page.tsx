@@ -9,6 +9,7 @@ import {
   ChevronLeft, ChevronRight, Upload, LayoutGrid, Rows3, List, Plus, SlidersHorizontal,
 } from 'lucide-react'
 
+import { refreshGallery } from './gallery-cache'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { getKit, type KitImageResponse } from '../kit-types'
@@ -211,7 +212,7 @@ export function GalleryPage() {
       await kit.images.remove(img.key)
       setActive(null)
       toast.success(t('skin.deleteSuccessSimple'))
-      await qc.invalidateQueries({ queryKey: ['skin-images'] })
+      await refreshGallery(qc)
     } catch {
       toast.error(t('skin.deleteFailed'))
     }
@@ -221,7 +222,7 @@ export function GalleryPage() {
     try {
       const updated = (await kit.images.update(img.key, body)) as KitImageResponse
       setActive((cur) => (cur && cur.key === updated.key ? { ...cur, ...updated } : cur))
-      await qc.invalidateQueries({ queryKey: ['skin-images'] })
+      await refreshGallery(qc)
       toast.success(t('skin.saved'))
     } catch {
       toast.error(t('skin.saveFailed'))

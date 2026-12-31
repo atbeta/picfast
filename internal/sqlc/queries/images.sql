@@ -127,3 +127,6 @@ UPDATE images SET phash = $2 WHERE id = $1;
 
 -- name: UpdateImageOCR :exec
 UPDATE images SET ocr_text = $2 WHERE id = $1;
+
+-- name: GetImageByKeyForUpdate :one
+SELECT * FROM images WHERE key = $1 FOR UPDATE;
