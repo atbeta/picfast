@@ -2,11 +2,13 @@ package moderation
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log/slog"
 
 	"github.com/atbeta/picfast/internal/domain"
+	picmetrics "github.com/atbeta/picfast/internal/metrics"
 	"github.com/atbeta/picfast/internal/sqlc"
+	"github.com/jackc/pgx/v5"
 )
 
 // Status represents the moderation state of an image.
@@ -94,7 +96,7 @@ func (m *ManualModerator) Moderate(ctx context.Context, imageID int64, imageKey 
 		Provider: "manual",
 	})
 	if err != nil {
-		slog.Warn("failed to create moderation record", "image_id", imageID, "error", err)
+		return nil, fmt.Errorf("create moderation record: %w", err)
 	}
 
 	return &Result{
@@ -106,6 +108,64 @@ func (m *ManualModerator) Moderate(ctx context.Context, imageID int64, imageKey 
 }
 
 func (m *ManualModerator) SupportsAsync() bool { return false }
+
+// Submit runs the built-in synchronous moderators inside image publication.
+// Bind the manual queue to this transaction without mutating the shared resolver.
+func Submit(ctx context.Context, q *sqlc.Queries, mod Moderator, img sqlc.Image, data []byte) (sqlc.Image, string, error) {
+	// A request can spend time writing storage while the admin toggles
+	// moderation. Prefer the locked setting over a stale middleware snapshot.
+	mode, err := q.GetPublicationModerationMode(ctx)
+	switch {
+	case err == nil:
+		parsed, parseErr := ParseMode(mode)
+		if parseErr != nil {
+			parsed = ModeDisabled // match Resolver.For
+		}
+		mod, err = New(parsed, q)
+		if err != nil {
+			return img, "", err
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		// No admin settings saved yet. Keep the configured default.
+		if _, manual := mod.(*ManualModerator); manual {
+			mod = NewManualModerator(q)
+		}
+	default:
+		return img, "", err
+	}
+	result, err := mod.Moderate(ctx, img.ID, img.Key, data)
+	if err == nil && result == nil {
+		err = fmt.Errorf("moderator %s returned no result", mod.Name())
+	}
+	if err == nil && result.Status != StatusPending && result.Status != StatusApproved && result.Status != StatusRejected {
+		err = fmt.Errorf("unexpected moderation status %q", result.Status)
+	}
+	if err == nil && string(result.Status) != img.ModerationStatus {
+		img, err = q.UpdateImageModerationStatus(ctx, sqlc.UpdateImageModerationStatusParams{
+			ID: img.ID, ModerationStatus: string(result.Status),
+		})
+	}
+	if err != nil {
+		picmetrics.ObserveModerationAction(mod.Name(), "submit", "error")
+		return img, "", err
+	}
+	return img, result.Provider, nil
+}
+
+// ObserveSubmission runs only after the image and its events commit.
+func ObserveSubmission(provider string, status Status) {
+	if provider == "noop" {
+		return
+	}
+	action := "submit"
+	switch status {
+	case StatusApproved:
+		action = "auto_approve"
+	case StatusRejected:
+		action = "auto_reject"
+	}
+	picmetrics.ObserveModerationAction(provider, action, "success")
+}
 
 // ModConstructor creates a Moderator. db may be nil for modes that don't need it.
 type ModConstructor func(db *sqlc.Queries) (Moderator, error)

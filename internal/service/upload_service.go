@@ -17,7 +17,6 @@ import (
 	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/domain"
 	"github.com/atbeta/picfast/internal/events"
-	picmetrics "github.com/atbeta/picfast/internal/metrics"
 	"github.com/atbeta/picfast/internal/service/moderation"
 	"github.com/atbeta/picfast/internal/service/storage"
 	"github.com/atbeta/picfast/internal/sqlc"
@@ -210,7 +209,7 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		return nil, fmt.Errorf("failed to init storage: %w", err)
 	}
 	defer func() { _ = store.Close() }()
-	img, thumbStatus, err := s.storeObject(ctx, store, strategy, sqlc.CreateImageParams{
+	in := sqlc.CreateImageParams{
 		UserID:     domain.PgInt8Ptr(params.UserID),
 		AlbumID:    domain.PgInt8Ptr(params.AlbumID),
 		GroupID:    domain.PgInt8(identity.groupID),
@@ -231,59 +230,7 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		ExpiresAt:  domain.PgTimeWithZonePtr(params.ExpiresAt),
 		ExifData:   exifJSON,
 		Phash:      phash,
-	}, fileData, uploadSettings.DisableThumbnails)
-	if err != nil {
-		return nil, err
 	}
-	strategyPublicURL := store.URL(filepath.ToSlash(filepath.Join(img.Path, img.Name)))
-	if strategy.StrategyType == "local" || strategy.StrategyType == "webdav" || IsProxyLinkMode(strategy.Configs) {
-		strategyPublicURL = ""
-	}
-	s.totalImages.Add(1)
-
-	// Step 12: Content moderation (best effort, does not fail upload)
-	modResult := &moderation.Result{Status: moderation.StatusApproved, Provider: "noop"}
-	if mod := moderation.FromContext(ctx); mod != nil && !identity.isAdmin {
-		mr, err := mod.Moderate(ctx, img.ID, img.Key, fileData)
-		if mod.Name() != "noop" {
-			if err != nil || mr == nil {
-				picmetrics.ObserveModerationAction(mod.Name(), "submit", "error")
-			} else {
-				action := "submit"
-				switch mr.Status {
-				case moderation.StatusApproved:
-					action = "auto_approve"
-				case moderation.StatusRejected:
-					action = "auto_reject"
-				}
-				picmetrics.ObserveModerationAction(mod.Name(), action, "success")
-			}
-		}
-		if err == nil && mr != nil {
-			modResult = mr
-			if mr.Status != moderation.StatusApproved {
-				if _, updateErr := s.db.UpdateImageModerationStatus(ctx, sqlc.UpdateImageModerationStatusParams{
-					ID:               img.ID,
-					ModerationStatus: string(mr.Status),
-				}); updateErr != nil {
-					slog.Warn("failed to set moderation status", "image_id", img.ID, "error", updateErr)
-				}
-			}
-		}
-	}
-
-	// Step 14: Build response
-	links := LinkBuilder{BaseURL: s.config.ServerSnapshot().BaseURL, StrategyURL: strategyPublicURL}.BuildImageLinks(imageKey, ext, md5Hash, params.FileName)
-
-	resp := &UploadResult{
-		Image:             img,
-		Links:             links,
-		GroupConfig:       groupConfig,
-		OriginalSizeBytes: originalSize,
-		StoredSizeBytes:   int64(len(fileData)),
-		Processed:         processed.processed,
-	}
-
 	var actor *events.Actor
 	if params.UserID == nil {
 		actor = events.GuestActor()
@@ -293,13 +240,47 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		actor = events.UserActor(identity.email, identity.name, identity.userID)
 	}
 
-	events.EmitBestEffort(ctx, s.emitter,
-		events.BuildImageUploadedWithActor(img, events.ImageLinks{
-			URL:          links.URL,
-			ThumbnailURL: links.ThumbnailURL,
-		}, actor),
-		events.BuildImageProcessed(img, originalSize, int64(len(fileData)), processed.processed, thumbStatus, string(modResult.Status), modResult.Provider),
-	)
+	var img sqlc.Image
+	var links domain.ImageLinks
+	provider := "noop"
+	batch := events.NewBatch(s.emitter)
+	publish := func(ctx context.Context, q *sqlc.Queries, record sqlc.CreateImageParams, thumbnail string) error {
+		created, err := s.insertImage(ctx, q, record)
+		if err != nil {
+			return err
+		}
+		img = created
+		if mod := moderation.FromContext(ctx); mod != nil && !identity.isAdmin {
+			img, provider, err = moderation.Submit(ctx, q, mod, img, fileData)
+			if err != nil {
+				return err
+			}
+		}
+		var strategyURL string
+		if strategy.StrategyType != "local" && strategy.StrategyType != "webdav" && !IsProxyLinkMode(strategy.Configs) {
+			strategyURL = store.URL(filepath.ToSlash(filepath.Join(img.Path, img.Name)))
+		}
+		links = LinkBuilder{BaseURL: s.config.ServerSnapshot().BaseURL, StrategyURL: strategyURL}.BuildImageLinks(imageKey, ext, md5Hash, params.FileName)
+		return batch.Record(ctx, q,
+			events.BuildImageUploadedWithActor(img, events.ImageLinks{URL: links.URL, ThumbnailURL: links.ThumbnailURL}, actor),
+			events.BuildImageProcessed(img, originalSize, img.SizeBytes, processed.processed, thumbnail, img.ModerationStatus, provider),
+		)
+	}
+	if err := s.storeObject(ctx, store, strategy, in, fileData, uploadSettings.DisableThumbnails, publish); err != nil {
+		return nil, err
+	}
+	s.totalImages.Add(1)
+	moderation.ObserveSubmission(provider, moderation.Status(img.ModerationStatus))
+	batch.AfterCommit(ctx)
+
+	resp := &UploadResult{
+		Image:             img,
+		Links:             links,
+		GroupConfig:       groupConfig,
+		OriginalSizeBytes: originalSize,
+		StoredSizeBytes:   int64(len(fileData)),
+		Processed:         processed.processed,
+	}
 
 	return resp, nil
 }

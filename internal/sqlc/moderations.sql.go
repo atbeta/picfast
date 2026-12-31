@@ -11,16 +11,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const approveAllPendingImages = `-- name: ApproveAllPendingImages :exec
-UPDATE images SET
-    moderation_status = 'approved',
-    updated_at = NOW()
-WHERE moderation_status = 'pending'
+const approveAllPendingImages = `-- name: ApproveAllPendingImages :many
+WITH approved AS (
+    UPDATE images SET moderation_status = 'approved', updated_at = NOW()
+    WHERE moderation_status = 'pending'
+    RETURNING id, key, user_id
+), reviewed AS (
+    UPDATE image_moderations SET status = 'approved', updated_at = NOW(),
+        reason = $1, moderator_id = $2
+    WHERE image_id IN (SELECT id FROM approved)
+)
+SELECT id, key, user_id FROM approved
 `
 
-func (q *Queries) ApproveAllPendingImages(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, approveAllPendingImages)
-	return err
+type ApproveAllPendingImagesParams struct {
+	Reason      string      `json:"reason"`
+	ModeratorID pgtype.Int8 `json:"moderator_id"`
+}
+
+type ApproveAllPendingImagesRow struct {
+	ID     int64       `json:"id"`
+	Key    string      `json:"key"`
+	UserID pgtype.Int8 `json:"user_id"`
+}
+
+func (q *Queries) ApproveAllPendingImages(ctx context.Context, arg ApproveAllPendingImagesParams) ([]ApproveAllPendingImagesRow, error) {
+	rows, err := q.db.Query(ctx, approveAllPendingImages, arg.Reason, arg.ModeratorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApproveAllPendingImagesRow{}
+	for rows.Next() {
+		var i ApproveAllPendingImagesRow
+		if err := rows.Scan(&i.ID, &i.Key, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countPendingImages = `-- name: CountPendingImages :one
@@ -64,6 +96,29 @@ func (q *Queries) CreateImageModeration(ctx context.Context, arg CreateImageMode
 	return i, err
 }
 
+const getImageForReview = `-- name: GetImageForReview :one
+SELECT id, key, user_id, moderation_status FROM images WHERE id = $1 FOR UPDATE
+`
+
+type GetImageForReviewRow struct {
+	ID               int64       `json:"id"`
+	Key              string      `json:"key"`
+	UserID           pgtype.Int8 `json:"user_id"`
+	ModerationStatus string      `json:"moderation_status"`
+}
+
+func (q *Queries) GetImageForReview(ctx context.Context, id int64) (GetImageForReviewRow, error) {
+	row := q.db.QueryRow(ctx, getImageForReview, id)
+	var i GetImageForReviewRow
+	err := row.Scan(
+		&i.ID,
+		&i.Key,
+		&i.UserID,
+		&i.ModerationStatus,
+	)
+	return i, err
+}
+
 const getImageModeration = `-- name: GetImageModeration :one
 SELECT id, image_id, status, provider, score, labels, reason, moderator_id, created_at, updated_at FROM image_moderations WHERE image_id = $1
 `
@@ -84,6 +139,30 @@ func (q *Queries) GetImageModeration(ctx context.Context, imageID int64) (ImageM
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getModerationModeForUpdate = `-- name: GetModerationModeForUpdate :one
+SELECT moderation_mode FROM site_settings WHERE id = 1 FOR UPDATE
+`
+
+func (q *Queries) GetModerationModeForUpdate(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, getModerationModeForUpdate)
+	var moderation_mode string
+	err := row.Scan(&moderation_mode)
+	return moderation_mode, err
+}
+
+const getPublicationModerationMode = `-- name: GetPublicationModerationMode :one
+SELECT moderation_mode FROM site_settings WHERE id = 1 FOR SHARE
+`
+
+// Share the row until publication commits so a concurrent setting change
+// either sees this pending image or takes effect before it is submitted.
+func (q *Queries) GetPublicationModerationMode(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, getPublicationModerationMode)
+	var moderation_mode string
+	err := row.Scan(&moderation_mode)
+	return moderation_mode, err
 }
 
 const listPendingImages = `-- name: ListPendingImages :many

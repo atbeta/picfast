@@ -12,18 +12,25 @@ import (
 	"time"
 
 	"github.com/atbeta/picfast/internal/config"
+	"github.com/atbeta/picfast/internal/domain"
+	"github.com/atbeta/picfast/internal/events"
+	"github.com/atbeta/picfast/internal/service/moderation"
+	"github.com/atbeta/picfast/internal/sitesettings"
 	"github.com/atbeta/picfast/internal/sqlc"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type AdminSettingHandler struct {
 	config    *config.Config
-	setter    *config.Setter
 	queries   *sqlc.Queries
 	mailReady bool
+	pool      *pgxpool.Pool
+	emitter   events.Emitter
 }
 
-func NewAdminSettingHandler(cfg *config.Config, setter *config.Setter, queries *sqlc.Queries, mailReady bool) *AdminSettingHandler {
-	return &AdminSettingHandler{config: cfg, setter: setter, queries: queries, mailReady: mailReady}
+func NewAdminSettingHandler(cfg *config.Config, queries *sqlc.Queries, pool *pgxpool.Pool, emitter events.Emitter, mailReady bool) *AdminSettingHandler {
+	return &AdminSettingHandler{config: cfg, queries: queries, pool: pool, emitter: emitter, mailReady: mailReady}
 }
 
 func (h *AdminSettingHandler) emailVerificationEnabled() bool {
@@ -71,92 +78,86 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Apply only the committed row to the live config. A failed bulk review
+	// must also roll back other settings submitted in the same request.
+	server, current := h.config.RuntimeSnapshot()
+	draft := &config.Config{Server: server, App: current}
+	setter := config.NewSetter(draft)
 	if req.AppName != nil {
-		h.setter.SetAppName(*req.AppName)
+		setter.SetAppName(*req.AppName)
 	}
 	if req.AppURL != nil {
 		if err := validateOptionalURL(*req.AppURL); err != nil {
 			Fail(w, http.StatusBadRequest, "invalid app_url")
 			return
 		}
-		h.setter.SetBaseURL(*req.AppURL)
+		setter.SetBaseURL(*req.AppURL)
 	}
 	if req.SiteDescription != nil {
-		h.setter.SetSiteDescription(*req.SiteDescription)
+		setter.SetSiteDescription(*req.SiteDescription)
 	}
 	if req.FaviconURL != nil {
 		if err := validateOptionalURL(*req.FaviconURL); err != nil {
 			Fail(w, http.StatusBadRequest, "invalid favicon_url")
 			return
 		}
-		h.setter.SetFaviconURL(*req.FaviconURL)
+		setter.SetFaviconURL(*req.FaviconURL)
 	}
 	if req.AllowGuestUpload != nil {
-		h.setter.SetAllowGuestUpload(*req.AllowGuestUpload)
+		setter.SetAllowGuestUpload(*req.AllowGuestUpload)
 	}
 	if req.GuestCapacityBytes != nil {
 		if *req.GuestCapacityBytes < 0 {
 			Fail(w, http.StatusBadRequest, "guest_capacity_bytes must be >= 0")
 			return
 		}
-		h.setter.SetGuestCapacityBytes(*req.GuestCapacityBytes)
+		setter.SetGuestCapacityBytes(*req.GuestCapacityBytes)
 	}
 	if req.AllowRegistration != nil {
-		h.setter.SetAllowRegistration(*req.AllowRegistration)
+		setter.SetAllowRegistration(*req.AllowRegistration)
 	}
 	if req.AllowOauthRegistration != nil {
-		h.setter.SetAllowOauthRegistration(*req.AllowOauthRegistration)
+		setter.SetAllowOauthRegistration(*req.AllowOauthRegistration)
 	}
 	if req.AllowUserImageProcessing != nil {
-		h.setter.SetAllowUserImageProcessing(*req.AllowUserImageProcessing)
+		setter.SetAllowUserImageProcessing(*req.AllowUserImageProcessing)
 	}
 	if req.SkipImageProcessing != nil {
-		h.setter.SetSkipImageProcessing(*req.SkipImageProcessing)
+		setter.SetSkipImageProcessing(*req.SkipImageProcessing)
 	}
 	if req.RequireEmailVerification != nil {
 		if *req.RequireEmailVerification && !h.mailReady {
 			Fail(w, http.StatusBadRequest, "email verification requires a configured SMTP sender")
 			return
 		}
-		h.setter.SetRequireEmailVerification(*req.RequireEmailVerification)
+		setter.SetRequireEmailVerification(*req.RequireEmailVerification)
 	}
 	if req.UserInitialCapacity != nil {
-		h.setter.SetUserInitialCapacity(*req.UserInitialCapacity)
+		setter.SetUserInitialCapacity(*req.UserInitialCapacity)
 	}
 	if req.DefaultImageTTL != nil {
 		if *req.DefaultImageTTL == "0" || *req.DefaultImageTTL == "" {
-			h.setter.SetDefaultImageTTL(0)
+			setter.SetDefaultImageTTL(0)
 		} else {
 			d, err := time.ParseDuration(*req.DefaultImageTTL)
 			if err != nil {
 				Fail(w, http.StatusBadRequest, "invalid default_image_ttl format")
 				return
 			}
-			h.setter.SetDefaultImageTTL(d)
+			setter.SetDefaultImageTTL(d)
 		}
 	}
 	if req.GuestImageTTL != nil {
 		if *req.GuestImageTTL == "0" || *req.GuestImageTTL == "" {
-			h.setter.SetGuestImageTTL(0)
+			setter.SetGuestImageTTL(0)
 		} else {
 			d, err := time.ParseDuration(*req.GuestImageTTL)
 			if err != nil {
 				Fail(w, http.StatusBadRequest, "invalid guest_image_ttl format")
 				return
 			}
-			h.setter.SetGuestImageTTL(d)
+			setter.SetGuestImageTTL(d)
 		}
-	}
-	if req.ModerationMode != nil {
-		oldMode := h.config.AppSnapshot().ModerationMode
-		newMode := strings.TrimSpace(*req.ModerationMode)
-		if isModerationActive(oldMode) && !isModerationActive(newMode) {
-			if err := h.queries.ApproveAllPendingImages(r.Context()); err != nil {
-				Fail(w, http.StatusInternalServerError, "failed to auto-approve pending images")
-				return
-			}
-		}
-		h.setter.SetModerationMode(newMode)
 	}
 	if req.FooterLink1 != nil {
 		if err := validateOptionalURL(*req.FooterLink1); err != nil {
@@ -171,7 +172,7 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.FooterText1 != nil || req.FooterLink1 != nil || req.FooterText2 != nil || req.FooterLink2 != nil {
-		_, app := h.config.RuntimeSnapshot()
+		app := current
 		text1 := app.FooterText1
 		link1 := app.FooterLink1
 		text2 := app.FooterText2
@@ -188,13 +189,13 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if req.FooterLink2 != nil {
 			link2 = *req.FooterLink2
 		}
-		h.setter.SetFooterItems(text1, link1, text2, link2)
+		setter.SetFooterItems(text1, link1, text2, link2)
 	}
 	if req.ShowPoweredBy != nil {
-		h.setter.SetShowPoweredBy(*req.ShowPoweredBy)
+		setter.SetShowPoweredBy(*req.ShowPoweredBy)
 	}
 	if req.GuestUploadNoticeTitle != nil || req.GuestUploadNoticeSubtitle != nil {
-		_, app := h.config.RuntimeSnapshot()
+		app := current
 		title := app.GuestUploadNoticeTitle
 		subtitle := app.GuestUploadNoticeSubtitle
 		if req.GuestUploadNoticeTitle != nil {
@@ -203,13 +204,13 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if req.GuestUploadNoticeSubtitle != nil {
 			subtitle = *req.GuestUploadNoticeSubtitle
 		}
-		h.setter.SetGuestUploadNotice(title, subtitle)
+		setter.SetGuestUploadNotice(title, subtitle)
 	}
 	if req.ShowLoginLink != nil {
-		h.setter.SetShowLoginLink(*req.ShowLoginLink)
+		setter.SetShowLoginLink(*req.ShowLoginLink)
 	}
 	if req.AnalyticsProvider != nil || req.AnalyticsConfig != nil {
-		_, app := h.config.RuntimeSnapshot()
+		app := current
 		provider := app.AnalyticsProvider
 		analyticsConfig := cloneRawMessage(app.AnalyticsConfig)
 		if req.AnalyticsProvider != nil {
@@ -225,7 +226,7 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 			Fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		h.setter.SetAnalytics(provider, analyticsConfig)
+		setter.SetAnalytics(provider, analyticsConfig)
 	}
 	if req.ThemeConfig != nil {
 		themeConfig := cloneRawMessage(*req.ThemeConfig)
@@ -236,9 +237,9 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 			Fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		h.setter.SetThemeConfig(themeConfig)
+		setter.SetThemeConfig(themeConfig)
 	}
-	if err := h.persist(r.Context()); err != nil {
+	if err := h.persist(r.Context(), draft.Server, draft.App, req.ModerationMode); err != nil {
 		Fail(w, http.StatusInternalServerError, "failed to persist settings")
 		return
 	}
@@ -272,8 +273,9 @@ func (h *AdminSettingHandler) SaveThemeConfig(r *http.Request, themeConfig json.
 		return err
 	}
 	before := h.settingsResponse(false)
-	h.setter.SetThemeConfig(cloneRawMessage(themeConfig))
-	if err := h.persist(r.Context()); err != nil {
+	server, draft := h.config.RuntimeSnapshot()
+	draft.ThemeConfig = cloneRawMessage(themeConfig)
+	if err := h.persist(r.Context(), server, draft, nil); err != nil {
 		return err
 	}
 	after := h.settingsResponse(false)
@@ -284,9 +286,8 @@ func (h *AdminSettingHandler) SaveThemeConfig(r *http.Request, themeConfig json.
 	return nil
 }
 
-func (h *AdminSettingHandler) persist(ctx context.Context) error {
-	server, app := h.config.RuntimeSnapshot()
-	_, err := h.queries.UpsertSiteSettings(ctx, sqlc.UpsertSiteSettingsParams{
+func (h *AdminSettingHandler) persist(ctx context.Context, server config.ServerConfig, app config.AppConfig, mode *string) error {
+	params := sqlc.UpsertSiteSettingsParams{
 		AppName:                   app.Name,
 		AppUrl:                    server.BaseURL,
 		AllowGuestUpload:          app.AllowGuestUpload,
@@ -299,7 +300,6 @@ func (h *AdminSettingHandler) persist(ctx context.Context) error {
 		UserInitialCapacity:       app.UserInitialCapacity,
 		DefaultImageTtl:           app.DefaultImageTTL.String(),
 		GuestImageTtl:             app.GuestImageTTL.String(),
-		ModerationMode:            app.ModerationMode,
 		SiteDescription:           app.SiteDescription,
 		FaviconUrl:                app.FaviconURL,
 		FooterText1:               app.FooterText1,
@@ -313,8 +313,37 @@ func (h *AdminSettingHandler) persist(ctx context.Context) error {
 		AnalyticsProvider:         app.AnalyticsProvider,
 		AnalyticsConfig:           normalizedRawMessage(app.AnalyticsConfig),
 		ThemeConfig:               normalizedRawMessage(app.ThemeConfig),
+	}
+	var saved sqlc.SiteSetting
+	batch := events.NewBatch(h.emitter)
+	err := sqlc.RunInTx(ctx, h.pool, func(q *sqlc.Queries) error {
+		// Another instance may have changed the mode since our last refresh.
+		// An unrelated edit must not silently undo that change.
+		previous, err := q.GetModerationModeForUpdate(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			previous = app.ModerationMode
+		} else if err != nil {
+			return err
+		}
+		params.ModerationMode = previous
+		if mode != nil {
+			params.ModerationMode = strings.TrimSpace(*mode)
+		}
+		saved, err = q.UpsertSiteSettings(ctx, params)
+		if err != nil {
+			return err
+		}
+		if isModerationActive(previous) && !isModerationActive(params.ModerationMode) {
+			adminID, _ := ctx.Value(domain.ContextKeyUserID).(int64)
+			return moderation.ApprovePending(ctx, q, batch, adminID)
+		}
+		return nil
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	batch.AfterCommit(ctx)
+	return sitesettings.Apply(h.config, saved)
 }
 
 func (h *AdminSettingHandler) settingsResponse(includeMailReady bool) map[string]interface{} {
@@ -508,5 +537,8 @@ func (e *badRequestError) Error() string {
 }
 
 func isModerationActive(mode string) bool {
-	return mode != "" && mode != "disabled"
+	// Only an explicit disabled value may release the review queue. This
+	// also preserves the reserved "auto" mode while its engine is unavailable.
+	parsed, _ := moderation.ParseMode(mode)
+	return mode != "" && parsed != moderation.ModeDisabled
 }

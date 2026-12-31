@@ -41,8 +41,15 @@ func TestManualModerator(t *testing.T) {
 		t.Errorf("Name() = %q, want manual", mod.Name())
 	}
 
-	ctx := context.Background()
-	result, err := mod.Moderate(ctx, 1, "test-key", []byte("fake-data"))
+	ctx := t.Context()
+	if _, err := mod.Moderate(ctx, 1, "missing", nil); err == nil {
+		t.Fatal("expected foreign key error for missing image")
+	}
+	img, err := db.CreateImage(ctx, sqlc.CreateImageParams{Key: "test-key", Name: "file.png", Mimetype: "image/png", Extension: "png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := mod.Moderate(ctx, img.ID, img.Key, nil)
 	if err != nil {
 		t.Fatalf("Moderate error = %v", err)
 	}

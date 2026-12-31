@@ -1639,6 +1639,10 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/OK"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/moderation/{id}/reject:
     post:
@@ -1656,6 +1660,10 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/OK"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/settings:
     get:

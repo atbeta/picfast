@@ -18,10 +18,13 @@ import (
 
 var errObjectBusy = errors.New("another upload or cleanup is using this content")
 
+// publishImage must use the supplied transaction for the image, its counters,
+// moderation and events, whether the object was reused or just written.
+type publishImage func(context.Context, *sqlc.Queries, sqlc.CreateImageParams, string) error
+
 // Reuse and adding a reference are one transaction. New objects instead
 // reserve their path and a recovery job before starting either storage write.
-func (s *UploadService) storeObject(ctx context.Context, store storage.Storage, strategy sqlc.Strategy, in sqlc.CreateImageParams, data []byte, disableThumb bool) (sqlc.Image, string, error) {
-	var img sqlc.Image
+func (s *UploadService) storeObject(ctx context.Context, store storage.Storage, strategy sqlc.Strategy, in sqlc.CreateImageParams, data []byte, disableThumb bool, publish publishImage) error {
 	target := cleanupTarget(strategy)
 	var err error
 	waitCtx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -44,8 +47,7 @@ func (s *UploadService) storeObject(ctx context.Context, store storage.Storage, 
 			if err == nil {
 				in.StoredObjectID = domain.PgInt8(obj.ID)
 				in.Path, in.Name = obj.Path, obj.Name
-				img, err = s.insertImage(waitCtx, q, in)
-				return err
+				return publish(waitCtx, q, in, "skipped")
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return err
@@ -63,16 +65,16 @@ func (s *UploadService) storeObject(ctx context.Context, store storage.Storage, 
 		// Never wait for a concurrent writer while holding a connection.
 		select {
 		case <-waitCtx.Done():
-			return img, "", waitCtx.Err()
+			return waitCtx.Err()
 		case <-time.After(time.Duration(delay) * time.Millisecond):
 		}
 	}
 	if err != nil {
-		return img, "", err
+		return err
 	}
 	if !in.ReservedID.Valid {
 		// A duplicate shares both files. Missing thumbnails can be rendered on demand.
-		return img, "skipped", nil
+		return nil
 	}
 
 	writeCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
@@ -86,9 +88,7 @@ func (s *UploadService) storeObject(ctx context.Context, store storage.Storage, 
 			if _, err := q.PublishStoredObject(ctx, sqlc.PublishStoredObjectParams{ImageID: in.ReservedID.Int64, StoredObjectID: in.StoredObjectID}); err != nil {
 				return fmt.Errorf("publish object: %w", err)
 			}
-			var err error
-			img, err = s.insertImage(ctx, q, in)
-			return err
+			return publish(ctx, q, in, thumbStatus)
 		})
 	}
 	if err != nil {
@@ -96,7 +96,7 @@ func (s *UploadService) storeObject(ctx context.Context, store storage.Storage, 
 		// may be compensated, never a published generation.
 		s.recoverWrite(context.WithoutCancel(ctx), in, store)
 	}
-	return img, thumbStatus, err
+	return err
 }
 
 func lockUploadTarget(ctx context.Context, q *sqlc.Queries, in sqlc.CreateImageParams, target []byte) error {

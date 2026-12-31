@@ -100,9 +100,9 @@ func (r *Runner) RunOnce(ctx context.Context) Report {
 
 // runWebhooks drains the webhook queue until a pass finds nothing to do or
 // the budget elapses.
-func (r *Runner) runWebhooks(ctx context.Context) TaskReport {
+func (r *Runner) runWebhooks(ctx context.Context) (rep TaskReport) {
 	start := time.Now()
-	rep := TaskReport{State: stateRan, Counts: map[string]int64{}}
+	rep = TaskReport{State: stateRan, Counts: map[string]int64{}}
 	defer func() { rep.DurationMS = time.Since(start).Milliseconds() }()
 
 	if !r.cfg.Webhook.Enabled {

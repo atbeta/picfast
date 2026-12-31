@@ -140,6 +140,8 @@ postgres://user:pass@host:6543/db?sslmode=require&default_query_exec_mode=exec
 
 PicFast 的后台任务包含 webhook 投递（outbox → 各订阅端点）与每小时清理（过期图片、webhook 投递日志、审计日志）。默认在进程内按 `webhook.worker_interval`（webhook）与每小时（清理）自动运行，适用于常驻部署。
 
+设置 `webhook.enabled=false` 会暂停后台分发、投递和相关日志清理。上传、审核、删除仍会写入事件表，长期停用会增加数据库占用。恢复后，待分发事件按处理时图片所有者启用的订阅补发。接收端应按 `idempotency_key` 去重。过期图片清理和文件回收独立运行。
+
 ### 图片存储与容量
 
 迁移 `040` 为原图建立 `stored_objects` 表。多张图片可以引用同一份原图，各自保留独立的访问权限、相册和有效期。只有同一存储策略、同一存储目标且摘要和大小相符的已完成对象可以复用。固定命名规则生成的路径如果已被占用，上传会改用同目录下的新文件名。`_picfast/thumbnails/` 保留给缩略图。

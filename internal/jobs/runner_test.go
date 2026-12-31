@@ -219,3 +219,32 @@ func TestCleanupDeletesOldAuthChallenges(t *testing.T) {
 		t.Fatalf("remaining challenges = %d, want 1", n)
 	}
 }
+
+func TestRunOnceResumesPendingEvents(t *testing.T) {
+	pool, q := testutil.SetupDB(t)
+	ctx := t.Context()
+	cfg := testRunnerConfig(t)
+	event, err := q.InsertOutboxEvent(ctx, sqlc.InsertOutboxEventParams{
+		Type: "image.processed", Version: "1", IdempotencyKey: "image.processed:1",
+		Payload: json.RawMessage(`{"type":"image.processed"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		enabled   bool
+		status    string
+		processed int64
+	}{
+		{false, "pending", 0},
+		{true, "dispatched", 1},
+		{true, "dispatched", 0},
+	} {
+		cfg.Webhook.Enabled = tt.enabled
+		rep := NewRunner(q, pool, cfg).RunOnce(ctx)
+		row, err := q.GetOutboxEventByKey(ctx, event.IdempotencyKey)
+		if err != nil || row.Status != tt.status || rep.Failed() || rep.Webhooks.Counts["outbox_processed"] != tt.processed {
+			t.Fatalf("enabled=%t, status=%s, report=%+v, error=%v", tt.enabled, row.Status, rep, err)
+		}
+	}
+}

@@ -74,3 +74,33 @@ func extractOwnerUserID(event Envelope) pgtype.Int8 {
 	}
 	return pgtype.Int8{}
 }
+
+// Batch belongs to one business transaction. Record writes durable events
+// immediately through its queries. Only non-transactional emitters (e.g. the
+// in-memory collector) defer the actual emission until AfterCommit.
+type Batch struct {
+	emitter Emitter
+	pending []Envelope
+}
+
+func NewBatch(emitter Emitter) *Batch { return &Batch{emitter: emitter} }
+
+func (b *Batch) Record(ctx context.Context, q *sqlc.Queries, entries ...Envelope) error {
+	if tx, ok := b.emitter.(TransactionalEmitter); ok {
+		for _, entry := range entries {
+			if err := tx.EmitInTx(ctx, q, entry); err != nil {
+				return fmt.Errorf("record %s: %w", entry.Type, err)
+			}
+		}
+	} else if b.emitter != nil {
+		b.pending = append(b.pending, entries...)
+	}
+	return nil
+}
+
+func (b *Batch) AfterCommit(ctx context.Context) {
+	if len(b.pending) != 0 {
+		EmitBestEffort(ctx, b.emitter, b.pending...)
+		b.pending = nil
+	}
+}

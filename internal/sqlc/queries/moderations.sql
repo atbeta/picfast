@@ -32,8 +32,25 @@ LIMIT $1 OFFSET $2;
 -- name: CountPendingImages :one
 SELECT COUNT(*) FROM images WHERE moderation_status = 'pending';
 
--- name: ApproveAllPendingImages :exec
-UPDATE images SET
-    moderation_status = 'approved',
-    updated_at = NOW()
-WHERE moderation_status = 'pending';
+-- name: GetImageForReview :one
+SELECT id, key, user_id, moderation_status FROM images WHERE id = $1 FOR UPDATE;
+
+-- name: ApproveAllPendingImages :many
+WITH approved AS (
+    UPDATE images SET moderation_status = 'approved', updated_at = NOW()
+    WHERE moderation_status = 'pending'
+    RETURNING id, key, user_id
+), reviewed AS (
+    UPDATE image_moderations SET status = 'approved', updated_at = NOW(),
+        reason = sqlc.arg(reason), moderator_id = sqlc.arg(moderator_id)
+    WHERE image_id IN (SELECT id FROM approved)
+)
+SELECT id, key, user_id FROM approved;
+
+-- name: GetPublicationModerationMode :one
+-- Share the row until publication commits so a concurrent setting change
+-- either sees this pending image or takes effect before it is submitted.
+SELECT moderation_mode FROM site_settings WHERE id = 1 FOR SHARE;
+
+-- name: GetModerationModeForUpdate :one
+SELECT moderation_mode FROM site_settings WHERE id = 1 FOR UPDATE;

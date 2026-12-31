@@ -246,7 +246,7 @@ func New(
 	adminStrategyHandler := handler.NewAdminStrategyHandler(queries)
 	adminUserHandler := handler.NewAdminUserHandler(queries)
 	adminImageHandler := handler.NewAdminImageHandler(queries, deleteSvc, cfg.Server.BaseURL)
-	adminSettingHandler := handler.NewAdminSettingHandler(cfg, config.NewSetter(cfg), queries, mailSender != nil && mailSender.Ready())
+	adminSettingHandler := handler.NewAdminSettingHandler(cfg, queries, pool, eventEmitter, mailSender != nil && mailSender.Ready())
 	adminAuditHandler := handler.NewAdminAuditHandler(queries)
 	adminObservabilityHandler := handler.NewAdminObservabilityHandler(queries, pool, cfg, mailSender != nil && mailSender.Ready())
 	adminMaintenanceHandler := handler.NewAdminMaintenanceHandler(queries, pool, cfg, adminObservabilityHandler, deleteSvc)
@@ -544,7 +544,7 @@ func New(
 			r.Delete("/images/{id}", adminImageHandler.Delete)
 
 			// Content moderation (admin only)
-			modHandler := handler.NewModerationHandler(queries, cfg.ServerSnapshot().BaseURL, eventEmitter)
+			modHandler := handler.NewModerationHandler(queries, pool, cfg.ServerSnapshot().BaseURL, eventEmitter)
 			r.Get("/moderation/pending", modHandler.ListPending)
 			r.Post("/moderation/{id}/approve", modHandler.Approve)
 			r.Post("/moderation/{id}/reject", modHandler.Reject)

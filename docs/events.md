@@ -1,6 +1,6 @@
 # Event System & Webhook Integration
 
-PicFast provides a unified event system that emits domain events (image upload, processing, deletion, moderation review, user registration) to registered webhooks.
+PicFast sends image upload, processing, deletion and moderation review events to registered webhooks.
 
 ## Event Envelope
 
@@ -29,7 +29,6 @@ Consumers should treat the `idempotency_key` as the unique identifier for dedupl
 | `image.processed` | `2026-06-01` | Image processing pipeline completed (compression, thumbnail, moderation) |
 | `image.deleted` | `2026-06-01` | An image was deleted |
 | `moderation.reviewed` | `2026-06-01` | Moderation status changed to approved or rejected |
-| `user.registered` | `2026-06-01` | A new user registered |
 | `webhook.test` | `2026-06-01` | Test event sent from the webhook management console |
 
 ## Versioning Policy
@@ -42,6 +41,14 @@ Events follow an additive-only versioning scheme:
 - Consumers should ignore unknown fields to stay forward-compatible
 
 ## Webhook Delivery
+
+### Commit and delivery guarantees
+
+PicFast records `image.uploaded` and `image.processed` in the same database transaction as the image, its counters and any manual review entry. This also applies when the upload reuses an existing file. A failed event write rolls back publication. Image deletion and moderation decisions have the same guarantee for their respective events.
+
+Repeating the same review decision succeeds without another event. A conflicting decision returns HTTP 409. Disabling manual review approves pending images and records a `moderation.reviewed` event for each in the settings transaction.
+
+Setting `webhook.enabled=false` pauses the background worker and webhook retention. Events continue to accumulate. When the worker resumes, it matches pending events against the owner's currently enabled subscriptions. Creating the matching delivery records and marking the event `dispatched` happen in one transaction. HTTP delivery runs separately and can be retried. Receivers should deduplicate by `idempotency_key`.
 
 ### HTTP Request
 
@@ -88,7 +95,7 @@ After 6 failed attempts, the delivery is marked as dead.
 
 ### Delivery Log Retention
 
-Deliveries in a terminal state (`delivered` / `dead`) and outbox events with no remaining deliveries are kept for 90 days, then purged by the hourly cleanup job.
+Deliveries in a terminal state (`delivered` / `dead`) and terminal outbox events with no remaining deliveries are kept for 90 days, then purged by the hourly cleanup job.
 
 ### Example: Node.js Verification
 
