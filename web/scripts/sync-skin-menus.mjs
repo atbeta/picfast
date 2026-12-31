@@ -4,18 +4,26 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const root = fileURLToPath(new URL('../official-skins/', import.meta.url))
-const menu = fs.readFileSync(new URL('./account-menu.js', import.meta.url), 'utf8')
-  .trimEnd().split('\n').map((line) => line ? '  ' + line : '').join('\n')
-const start = '  // BEGIN shared account menu'
-const end = '  // END shared account menu'
+const blocks = [
+  ['account menu', 'account-menu.js'],
+  ['gallery pager', 'gallery-pager.js'],
+].map(([name, file]) => ({
+  start: '  // BEGIN shared ' + name,
+  end: '  // END shared ' + name,
+  source: fs.readFileSync(new URL(file, import.meta.url), 'utf8')
+    .trimEnd().split('\n').map((line) => line ? '  ' + line : '').join('\n'),
+}))
 for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
   if (!entry.isDirectory()) continue
   const file = path.join(root, entry.name, 'app.js')
   const source = fs.readFileSync(file, 'utf8')
-  const from = source.indexOf(start)
-  const to = source.indexOf(end)
-  if (from < 0 || to < from) throw new Error('Missing account menu markers in ' + file)
-  const updated = source.slice(0, from) + start + '\n' + menu + '\n' + source.slice(to)
+  let updated = source
+  for (const block of blocks) {
+    const from = updated.indexOf(block.start)
+    const to = updated.indexOf(block.end)
+    if (from < 0 || to < from) throw new Error('Missing ' + block.start + ' in ' + file)
+    updated = updated.slice(0, from) + block.start + '\n' + block.source + '\n' + updated.slice(to)
+  }
   if (source === updated) continue
   if (!process.argv.includes('--write')) throw new Error('Run pnpm sync:menus to update ' + file)
   fs.writeFileSync(file, updated)

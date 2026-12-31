@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { checkGalleryPagination } from './gallery-pagination.mjs'
 import { packDir } from './skin-tool.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -878,6 +879,22 @@ async function main() {
     await pCtx.close()
   } catch (e) {
     check(false, 'Phase 5 default skin polish checks threw unexpectedly', e.message)
+  }
+
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: memberStorageState })
+    for (const sid of ['pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'bureau', 'mono']) {
+      const page = await ctx.newPage()
+      try {
+        await checkGalleryPagination(page, BASE, sid)
+        check(true, '[' + sid + '] gallery reaches item 61 and returns to page one')
+      } catch (e) {
+        check(false, '[' + sid + '] gallery pagination', e.message)
+      } finally {
+        await page.close()
+      }
+    }
+    await ctx.close()
   }
 
   // --- Phase 6: Account menu placement, admin entry & cross-shell round-trip ---
