@@ -238,13 +238,42 @@ func (q *Queries) CreateImage(ctx context.Context, arg CreateImageParams) (Image
 	return i, err
 }
 
-const deleteImage = `-- name: DeleteImage :exec
-DELETE FROM images WHERE id = $1
+const deleteImage = `-- name: DeleteImage :one
+DELETE FROM images WHERE id = $1 RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text
 `
 
-func (q *Queries) DeleteImage(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteImage, id)
-	return err
+func (q *Queries) DeleteImage(ctx context.Context, id int64) (Image, error) {
+	row := q.db.QueryRow(ctx, deleteImage, id)
+	var i Image
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AlbumID,
+		&i.GroupID,
+		&i.StrategyID,
+		&i.Key,
+		&i.Path,
+		&i.Name,
+		&i.OriginName,
+		&i.SizeBytes,
+		&i.Mimetype,
+		&i.Extension,
+		&i.Md5,
+		&i.Sha1,
+		&i.Width,
+		&i.Height,
+		&i.Permission,
+		&i.IsUnhealthy,
+		&i.UploadedIp,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ModerationStatus,
+		&i.ExpiresAt,
+		&i.ExifData,
+		&i.Phash,
+		&i.OcrText,
+	)
+	return i, err
 }
 
 const deleteImageByKey = `-- name: DeleteImageByKey :exec
@@ -793,6 +822,15 @@ func (q *Queries) ListImagesByUser(ctx context.Context, arg ListImagesByUserPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockImageContent = `-- name: LockImageContent :exec
+SELECT pg_advisory_xact_lock(727005, hashtext($1::text))
+`
+
+func (q *Queries) LockImageContent(ctx context.Context, contentMd5 string) error {
+	_, err := q.db.Exec(ctx, lockImageContent, contentMd5)
+	return err
 }
 
 const updateImage = `-- name: UpdateImage :one

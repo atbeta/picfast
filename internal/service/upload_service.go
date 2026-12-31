@@ -185,14 +185,48 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		slog.Debug("phash computation skipped", "error", phashErr)
 	}
 
-	// Step 9: Dedup check
-	existing, err := s.db.FindDuplicateImage(ctx, sqlc.FindDuplicateImageParams{
+	// Resolve the public key before writing any objects.
+	minKeyLen := s.config.AppSnapshot().ImageKeyMinLength
+	keyLen := BaseKeyLength(s.totalImagesCount(ctx), minKeyLen)
+	imageKey := GenerateImageKey(keyLen)
+	// Ensure key uniqueness
+	for {
+		_, err := s.db.GetImageByKey(ctx, imageKey)
+		if errors.Is(err, pgx.ErrNoRows) {
+			break // key is unique
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to check key uniqueness: %w", err)
+		}
+		// Collision is rare at our occupancy thresholds, but check whether
+		// the local count has passed the next tier since we last looked.
+		keyLen = BaseKeyLength(s.totalImagesCount(ctx), minKeyLen)
+		imageKey = GenerateImageKey(keyLen)
+	}
+
+	perm := int16(domain.PermissionPublic)
+	if params.Permission != nil {
+		perm = *params.Permission
+	}
+
+	// Serialize deduplication and post-commit cleanup for the same content.
+	// Use this transaction for all DB work until commit, even with a small pool.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(context.Background())
+	qtx := sqlc.New(tx)
+	if err := qtx.LockImageContent(ctx, md5Hash); err != nil {
+		return nil, err
+	}
+	existing, err := qtx.FindDuplicateImage(ctx, sqlc.FindDuplicateImageParams{
 		StrategyID: domain.PgInt8(strategy.ID),
 		Md5:        md5Hash,
 		Sha1:       sha1Hash,
 	})
-	if err != nil {
-		slog.Warn("dedup check failed, assuming unique", "error", err)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("dedup check: %w", err)
 	}
 	dedup := existing.ID != 0
 
@@ -249,32 +283,11 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		strategyPublicURL = ""
 	}
 
-	// Step 11: Save DB record
-	minKeyLen := s.config.AppSnapshot().ImageKeyMinLength
-	keyLen := BaseKeyLength(s.totalImagesCount(ctx), minKeyLen)
-	imageKey := GenerateImageKey(keyLen)
-	// Ensure key uniqueness
-	for {
-		_, err := s.db.GetImageByKey(ctx, imageKey)
-		if errors.Is(err, pgx.ErrNoRows) {
-			break // key is unique
-		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to check key uniqueness: %w", err)
-		}
-		// Collision is rare at our occupancy thresholds, but check whether
-		// the local count has passed the next tier since we last looked.
-		keyLen = BaseKeyLength(s.totalImagesCount(ctx), minKeyLen)
-		imageKey = GenerateImageKey(keyLen)
-	}
-
-	perm := int16(domain.PermissionPublic)
-	if params.Permission != nil {
-		perm = *params.Permission
-	}
-
 	var img sqlc.Image
-	err = sqlc.RunInTx(ctx, s.pool, func(qtx *sqlc.Queries) error {
+	// The savepoint keeps the outer content lock through compensation if
+	// an insert or counter update fails.
+	err = pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
+		qtx := sqlc.New(savepoint)
 		var err error
 		img, err = qtx.CreateImage(ctx, sqlc.CreateImageParams{
 			UserID:     domain.PgInt8Ptr(params.UserID),
@@ -314,26 +327,25 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 		return nil
 	})
 	if err != nil {
-		if !dedup {
+		if !dedup && tx.Conn().PgConn().TxStatus() == 'T' {
 			_ = waitThumbnail()
 			if !uploadSettings.DisableThumbnails {
 				if delErr := store.Delete(ctx, ThumbnailObjectPath(md5Hash)); delErr != nil && !isNotFoundError(delErr) {
 					slog.Warn("thumbnail rollback cleanup failed", "path", ThumbnailObjectPath(md5Hash), "error", delErr)
 				}
 			}
-			store, delErr := s.getStorage(strategy)
-			if delErr != nil {
-				slog.Warn("failed to get storage for rollback cleanup", "error", delErr)
-			} else if store != nil {
-				defer store.Close()
-				if delErr := store.Delete(ctx, pathname); delErr != nil {
-					slog.Warn("rollback cleanup failed", "pathname", pathname, "error", delErr)
-				}
+			if delErr := store.Delete(ctx, pathname); delErr != nil {
+				slog.Warn("rollback cleanup failed", "pathname", pathname, "error", delErr)
 			}
 		}
 		return nil, fmt.Errorf("failed to save image record: %w", err)
 	}
 
+	// An interrupted commit has an unknown outcome. Never delete a
+	// potentially committed original as compensation.
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit image: %w", err)
+	}
 	s.totalImages.Add(1)
 
 	// Step 12: Content moderation (best effort, does not fail upload)

@@ -205,3 +205,79 @@ func TestDeleteRemovesOwnStrategyThumbnailWithCrossStrategySibling(t *testing.T)
 		t.Fatalf("legacy thumbnail should be retained: %v", err)
 	}
 }
+
+func TestDeleteRollbackKeepsObjectsAndConcurrentRetryCountsOnce(t *testing.T) {
+	env := newTestEnv(t)
+	group, _, owner := env.seedSetup(t)
+	strategy := seedStrategyForEnv(t, env, group.ID)
+	img := createTestImage(t, env, owner.ID, group.ID, strategy.ID, "delete-retry", "png", 1)
+	writeStrategyThumbnail(t, env, img.Md5)
+	emitter := events.NewCollectEmitter()
+	svc := service.NewDeleteService(env.DB, env.Pool, env.Config.Storage.ThumbnailDir, emitter)
+	ctx := t.Context()
+	if _, err := env.Pool.Exec(ctx, "UPDATE users SET image_num=2 WHERE id=$1", owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Pool.Exec(ctx, "ALTER TABLE users ADD CONSTRAINT reject_decrement CHECK (image_num <> 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteImage(ctx, img.ID); err == nil {
+		t.Fatal("expected count failure")
+	}
+	if _, err := env.DB.GetImageByID(ctx, img.ID); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{filepath.Join(env.Config.Storage.LocalRoot, img.Name), strategyThumbPath(env, img.Md5)}
+	for _, path := range paths {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := env.Pool.Exec(ctx, "ALTER TABLE users DROP CONSTRAINT reject_decrement"); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- svc.DeleteImage(ctx, img.ID) }()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	u, err := env.DB.GetUserByID(ctx, owner.ID)
+	if err != nil || u.ImageNum != 1 || len(emitter.Events) != 1 {
+		t.Fatalf("count=%d events=%d err=%v", u.ImageNum, len(emitter.Events), err)
+	}
+	for _, path := range paths {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("expected %s removed, got %v", path, err)
+		}
+	}
+}
+
+func TestDeleteKeepsSharedOriginalUntilLastReference(t *testing.T) {
+	env := newTestEnv(t)
+	group, _, owner := env.seedSetup(t)
+	strategy := seedStrategyForEnv(t, env, group.ID)
+	first := createTestImage(t, env, owner.ID, group.ID, strategy.ID, "shared-a", "png", 1)
+	second := createTestImage(t, env, owner.ID, group.ID, strategy.ID, "shared-b", "png", 1)
+	ctx := t.Context()
+	if _, err := env.Pool.Exec(ctx, "UPDATE images SET name=$1 WHERE id=$2", first.Name, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewDeleteService(env.DB, env.Pool, env.Config.Storage.ThumbnailDir, events.NewCollectEmitter())
+	path := filepath.Join(env.Config.Storage.LocalRoot, first.Name)
+	if err := svc.DeleteImage(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteImage(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("expected last original removed, got %v", err)
+	}
+}

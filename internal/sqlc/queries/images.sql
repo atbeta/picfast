@@ -9,8 +9,11 @@ INSERT INTO images (user_id, album_id, group_id, strategy_id, key, path, name, o
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 RETURNING *;
 
--- name: DeleteImage :exec
-DELETE FROM images WHERE id = $1;
+-- name: DeleteImage :one
+DELETE FROM images WHERE id = $1 RETURNING *;
+
+-- name: LockImageContent :exec
+SELECT pg_advisory_xact_lock(727005, hashtext(sqlc.arg(content_md5)::text));
 
 -- name: DeleteImageByKey :exec
 DELETE FROM images WHERE key = $1;
