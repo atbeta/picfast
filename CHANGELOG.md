@@ -1,17 +1,15 @@
 # Changelog
 
-## [0.30.2](https://github.com/atbeta/picfast/compare/v0.30.1...v0.30.2) (2026-12-30)
+## [0.30.2](https://github.com/atbeta/picfast/compare/v0.30.1...v0.30.2) (2026-12-31)
 
 
 ### Bug Fixes
 
-* **gallery:** restore bulk actions for filtered images ([c8ffd7f](https://github.com/atbeta/picfast/commit/c8ffd7fb5660e7cb4951e8a4ff84e62485b9efce))
+* **gallery:** restore ZIP downloads and album moves for filtered selections ([c8ffd7f](https://github.com/atbeta/picfast/commit/c8ffd7fb5660e7cb4951e8a4ff84e62485b9efce))
 * **skins:** announce account menus consistently in official themes ([181fce4](https://github.com/atbeta/picfast/commit/181fce462b81c6fce1c82b4d3843de61c02cb0ac))
-* **skins:** keep missing official themes uninstalled on startup ([d2ee738](https://github.com/atbeta/picfast/commit/d2ee7387627f75fd3499e056726ae6f9e401256f))
 * **skins:** prevent older catalog releases from appearing as updates ([84369c1](https://github.com/atbeta/picfast/commit/84369c14d1d915122e3de4581c98bc0c27de1611))
-* **skins:** restore the selected official theme after redeploys ([8a0d6b2](https://github.com/atbeta/picfast/commit/8a0d6b27fdbf00ee6c72cf23555ee442baf1454a))
-* **skins:** show the active fallback and honor partial themes ([856b5d0](https://github.com/atbeta/picfast/commit/856b5d08432f257965a9159c303b2ee49efaacbf))
-* **web:** load the default skin on local product routes ([bbc5c86](https://github.com/atbeta/picfast/commit/bbc5c8651a86fb62953325cde7abd45f1848c7e9))
+* **skins:** show when the default skin is in use and keep supported pages on the selected theme ([856b5d0](https://github.com/atbeta/picfast/commit/856b5d08432f257965a9159c303b2ee49efaacbf))
+* **web:** load the default skin during local development ([bbc5c86](https://github.com/atbeta/picfast/commit/bbc5c8651a86fb62953325cde7abd45f1848c7e9))
 
 ## [0.30.1](https://github.com/atbeta/picfast/compare/v0.30.0...v0.30.1) (2026-12-29)
 
