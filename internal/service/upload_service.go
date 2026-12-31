@@ -215,7 +215,13 @@ func (s *UploadService) Store(ctx context.Context, params UploadParams) (*Upload
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(context.Background())
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := tx.Rollback(rollbackCtx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			slog.Warn("failed to roll back image upload", "error", err)
+		}
+	}()
 	qtx := sqlc.New(tx)
 	if err := qtx.LockImageContent(ctx, md5Hash); err != nil {
 		return nil, err

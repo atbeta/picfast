@@ -155,7 +155,11 @@ func (s *DeleteService) removeUnreferenced(ctx context.Context, img sqlc.Image) 
 		if err != nil {
 			return err
 		}
-		defer store.Close()
+		defer func() {
+			if err := store.Close(); err != nil {
+				slog.Warn("failed to close image storage after cleanup", "image_id", img.ID, "error", err)
+			}
+		}()
 		if err := store.Delete(ctx, filepath.ToSlash(path)); err != nil && !isNotFoundError(err) {
 			cleanupErr = errors.Join(cleanupErr, err)
 		}
