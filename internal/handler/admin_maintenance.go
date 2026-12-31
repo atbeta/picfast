@@ -249,12 +249,12 @@ func (h *AdminMaintenanceHandler) thumbnailStats() map[string]any {
 }
 
 func (h *AdminMaintenanceHandler) CleanupExpired(w http.ResponseWriter, r *http.Request) {
-	deleted, err := h.deleter.CleanExpiredImages(r.Context(), int32(h.cfg.Server.ExpiredCleanupBatchSize))
+	result, err := h.deleter.CleanExpiredImages(r.Context(), int32(h.cfg.Server.ExpiredCleanupBatchSize))
 	if err != nil {
 		Fail(w, http.StatusInternalServerError, "failed to clean expired images")
 		return
 	}
-	SuccessMessage(w, fmt.Sprintf("cleaned %d expired images", deleted))
+	SuccessMessage(w, fmt.Sprintf("cleaned %d expired images", result.Deleted))
 }
 
 func (h *AdminMaintenanceHandler) RecalcPHash(w http.ResponseWriter, r *http.Request) {

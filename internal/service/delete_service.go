@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -28,50 +29,102 @@ func NewDeleteService(db *sqlc.Queries, pool *pgxpool.Pool, thumbDir string, emi
 }
 
 func (s *DeleteService) DeleteImage(ctx context.Context, imgID int64) error {
-	err := s.deleteImageRecord(ctx, imgID)
+	err := s.deleteImageRecord(ctx, imgID, false)
 	if errors.Is(err, errImageAlreadyDeleted) {
 		return nil
 	}
 	return err
 }
 
-func (s *DeleteService) CleanExpiredImages(ctx context.Context, batchSize int32) (int, error) {
-	start := time.Now()
-	expired, err := s.db.GetExpiredImages(ctx, batchSize)
-	if err != nil {
-		picmetrics.ObserveCleanupRun("error", time.Since(start))
-		return 0, err
-	}
-	if len(expired) == 0 {
-		picmetrics.ObserveCleanupRun("success", time.Since(start))
-		return 0, nil
-	}
-
-	ctx = context.WithValue(ctx, domain.ContextKeyDeletedBy, "system")
-
-	deleted := 0
-	var deletedBytes int64
-	for _, img := range expired {
-		if err := s.deleteImageRecord(ctx, img.ID); err != nil {
-			if errors.Is(err, errImageAlreadyDeleted) {
-				continue
-			}
-			slog.Warn("failed to delete expired image", "image_id", img.ID, "error", err)
-			continue
-		}
-		deleted++
-		deletedBytes += img.SizeBytes
-	}
-	picmetrics.ObserveCleanupRun("success", time.Since(start))
-	picmetrics.ObserveCleanupDeleted("expired", deleted, deletedBytes)
-	return deleted, nil
+type ExpiredCleanupResult struct {
+	Deleted, Failed, Batches int
 }
 
-func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64) error {
-	var event events.Envelope
-	txEmitter, durable := s.emitter.(events.TransactionalEmitter)
+// CleanExpiredImages advances past failures using a stable (expiry, id)
+// cursor. The next pass starts from the beginning, including failed rows.
+// Complete the logical sweep before spending any of the budget on storage.
+func (s *DeleteService) CleanExpiredImages(parent context.Context, batchSize int32) (result ExpiredCleanupResult, err error) {
+	if batchSize <= 0 {
+		return result, nil
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
+	defer cancel()
+	ctx = context.WithValue(ctx, domain.ContextKeyDeletedBy, "system")
+	var deletedBytes int64
+	defer func() {
+		outcome := "success"
+		if err != nil {
+			outcome = "error"
+		}
+		picmetrics.ObserveCleanupRun(outcome, time.Since(start))
+		picmetrics.ObserveCleanupDeleted("expired", result.Deleted, deletedBytes)
+	}()
+	var firstFailure error
+	var deletedIDs []int64
+	cursor := sqlc.GetExpiredImagesParams{BatchSize: batchSize}
+	for ctx.Err() == nil {
+		expired, queryErr := s.db.GetExpiredImages(ctx, cursor)
+		if queryErr != nil {
+			return result, queryErr
+		}
+		if len(expired) == 0 {
+			break
+		}
+		result.Batches++
+		for _, img := range expired {
+			if ctx.Err() != nil {
+				break
+			}
+			cursor.AfterExpiry, cursor.AfterID = img.ExpiresAt, img.ID
+			deleteErr := s.deleteImageRecord(ctx, img.ID, true)
+			switch {
+			case errors.Is(deleteErr, errImageAlreadyDeleted):
+				// Another worker deleted the image or its owner extended the TTL.
+				continue
+			case deleteErr != nil:
+				result.Failed++
+				if firstFailure == nil {
+					firstFailure = deleteErr
+				}
+				slog.Warn("failed to delete expired image", "image_id", img.ID, "error", deleteErr)
+			default:
+				result.Deleted++
+				deletedBytes += img.SizeBytes
+				deletedIDs = append(deletedIDs, img.ID)
+			}
+		}
+		if len(expired) < int(batchSize) {
+			break
+		}
+	}
+	if firstFailure != nil {
+		err = fmt.Errorf("%d expired image deletions failed: %w", result.Failed, firstFailure)
+	}
+	if ctx.Err() != nil {
+		return result, errors.Join(err, ctx.Err())
+	}
+	// Every ID already has a durable job. A slow backend cannot block the
+	// expiration of subsequent rows. Unattempted files remain due for retry.
+	for _, id := range deletedIDs {
+		if ctx.Err() != nil {
+			break
+		}
+		s.tryCleanup(ctx, id)
+	}
+	return result, errors.Join(err, parent.Err())
+}
+
+func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64, expiredOnly bool) error {
+	batch := events.NewBatch(s.emitter)
 	err := sqlc.RunInTx(ctx, s.pool, func(q *sqlc.Queries) error {
-		img, err := q.DeleteImage(ctx, id)
+		var img sqlc.Image
+		var err error
+		if expiredOnly {
+			img, err = q.DeleteExpiredImage(ctx, id)
+		} else {
+			img, err = q.DeleteImage(ctx, id)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errImageAlreadyDeleted
 		}
@@ -100,27 +153,22 @@ func (s *DeleteService) deleteImageRecord(ctx context.Context, id int64) error {
 		if err := enqueueImageCleanup(ctx, q, img); err != nil {
 			return err
 		}
-		event = deletionEvent(ctx, img)
-		if durable {
-			return txEmitter.EmitInTx(ctx, q, event)
-		}
-		return nil
+		return batch.Record(ctx, q, deletionEvent(ctx, img))
 	})
 	if err != nil {
 		return err
 	}
-
-	if !durable {
-		events.EmitBestEffort(ctx, s.emitter, event)
+	batch.AfterCommit(ctx)
+	if !expiredOnly {
+		s.tryCleanup(context.WithoutCancel(ctx), id)
 	}
+	return nil
+}
 
-	// Preserve immediate removal on healthy storage. A crash before or
-	// during this attempt leaves a durable job for the scheduler.
-	if _, err := s.runImageCleanup(context.WithoutCancel(ctx), id); err != nil {
+func (s *DeleteService) tryCleanup(ctx context.Context, id int64) {
+	if _, err := s.runImageCleanup(ctx, id); err != nil {
 		slog.Warn("image removed; storage cleanup queued for retry", "image_id", id, "error", err)
 	}
-
-	return nil
 }
 
 func deletionEvent(ctx context.Context, img sqlc.Image) events.Envelope {

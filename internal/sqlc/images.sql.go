@@ -243,6 +243,45 @@ func (q *Queries) CreateImage(ctx context.Context, arg CreateImageParams) (Image
 	return i, err
 }
 
+const deleteExpiredImage = `-- name: DeleteExpiredImage :one
+DELETE FROM images WHERE id = $1 AND expires_at <= NOW() RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id
+`
+
+func (q *Queries) DeleteExpiredImage(ctx context.Context, id int64) (Image, error) {
+	row := q.db.QueryRow(ctx, deleteExpiredImage, id)
+	var i Image
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AlbumID,
+		&i.GroupID,
+		&i.StrategyID,
+		&i.Key,
+		&i.Path,
+		&i.Name,
+		&i.OriginName,
+		&i.SizeBytes,
+		&i.Mimetype,
+		&i.Extension,
+		&i.Md5,
+		&i.Sha1,
+		&i.Width,
+		&i.Height,
+		&i.Permission,
+		&i.IsUnhealthy,
+		&i.UploadedIp,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ModerationStatus,
+		&i.ExpiresAt,
+		&i.ExifData,
+		&i.Phash,
+		&i.OcrText,
+		&i.StoredObjectID,
+	)
+	return i, err
+}
+
 const deleteImage = `-- name: DeleteImage :one
 DELETE FROM images WHERE id = $1 RETURNING id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id
 `
@@ -292,50 +331,35 @@ func (q *Queries) DeleteImageByKey(ctx context.Context, key string) error {
 }
 
 const getExpiredImages = `-- name: GetExpiredImages :many
-SELECT id, user_id, album_id, group_id, strategy_id, key, path, name, origin_name, size_bytes, mimetype, extension, md5, sha1, width, height, permission, is_unhealthy, uploaded_ip, created_at, updated_at, moderation_status, expires_at, exif_data, phash, ocr_text, stored_object_id FROM images
-WHERE expires_at IS NOT NULL AND expires_at <= NOW()
-ORDER BY expires_at ASC
-LIMIT $1
+SELECT id, expires_at, size_bytes FROM images
+WHERE expires_at <= NOW()
+  AND (expires_at, id) > (COALESCE($1::timestamptz, '-infinity'), $2::bigint)
+ORDER BY expires_at, id
+LIMIT $3
 `
 
-func (q *Queries) GetExpiredImages(ctx context.Context, limit int32) ([]Image, error) {
-	rows, err := q.db.Query(ctx, getExpiredImages, limit)
+type GetExpiredImagesParams struct {
+	AfterExpiry pgtype.Timestamptz `json:"after_expiry"`
+	AfterID     int64              `json:"after_id"`
+	BatchSize   int32              `json:"batch_size"`
+}
+
+type GetExpiredImagesRow struct {
+	ID        int64              `json:"id"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	SizeBytes int64              `json:"size_bytes"`
+}
+
+func (q *Queries) GetExpiredImages(ctx context.Context, arg GetExpiredImagesParams) ([]GetExpiredImagesRow, error) {
+	rows, err := q.db.Query(ctx, getExpiredImages, arg.AfterExpiry, arg.AfterID, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Image{}
+	items := []GetExpiredImagesRow{}
 	for rows.Next() {
-		var i Image
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.AlbumID,
-			&i.GroupID,
-			&i.StrategyID,
-			&i.Key,
-			&i.Path,
-			&i.Name,
-			&i.OriginName,
-			&i.SizeBytes,
-			&i.Mimetype,
-			&i.Extension,
-			&i.Md5,
-			&i.Sha1,
-			&i.Width,
-			&i.Height,
-			&i.Permission,
-			&i.IsUnhealthy,
-			&i.UploadedIp,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ModerationStatus,
-			&i.ExpiresAt,
-			&i.ExifData,
-			&i.Phash,
-			&i.OcrText,
-			&i.StoredObjectID,
-		); err != nil {
+		var i GetExpiredImagesRow
+		if err := rows.Scan(&i.ID, &i.ExpiresAt, &i.SizeBytes); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -94,10 +94,14 @@ SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM images WHERE user_id IS NULL;
 SELECT COUNT(*) FROM images WHERE group_id = $1;
 
 -- name: GetExpiredImages :many
-SELECT * FROM images
-WHERE expires_at IS NOT NULL AND expires_at <= NOW()
-ORDER BY expires_at ASC
-LIMIT $1;
+SELECT id, expires_at, size_bytes FROM images
+WHERE expires_at <= NOW()
+  AND (expires_at, id) > (COALESCE(sqlc.narg('after_expiry')::timestamptz, '-infinity'), sqlc.arg('after_id')::bigint)
+ORDER BY expires_at, id
+LIMIT sqlc.arg('batch_size');
+
+-- name: DeleteExpiredImage :one
+DELETE FROM images WHERE id = $1 AND expires_at <= NOW() RETURNING *;
 
 -- name: UpdateImageExpiration :exec
 UPDATE images SET expires_at = $2, updated_at = NOW() WHERE id = $1;

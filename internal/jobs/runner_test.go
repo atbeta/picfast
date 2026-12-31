@@ -220,6 +220,90 @@ func TestCleanupDeletesOldAuthChallenges(t *testing.T) {
 	}
 }
 
+func TestCleanupMovesPastFailedExpiredRows(t *testing.T) {
+	pool, q := testutil.SetupDB(t)
+	ctx := t.Context()
+	group := testutil.SeedDefaultGroup(t, q)
+	strategy := testutil.SeedStrategy(t, q, group.ID)
+	owner := testutil.SeedUser(t, q, group.ID, "expiry@example.com", "password", "user")
+	album := testutil.SeedAlbum(t, q, owner.ID, "expiry")
+	// A full first page of identical expiration times fails. No failed item
+	// may be attempted twice in this pass or prevent the next page from running.
+	_, err := pool.Exec(ctx, `INSERT INTO images(user_id,album_id,strategy_id,key,name,mimetype,extension,md5,sha1,expires_at)
+ SELECT $1,$2,$3,'img'||n,n||'.png','image/png','png',md5(n::text),repeat('a',40),NOW()-interval '1 hour'
+ FROM generate_series(1,250) n`, owner.ID, album.ID, strategy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `UPDATE users SET image_num=250;
+ UPDATE albums SET image_num=250;
+ ALTER TABLE outbox_events ADD CONSTRAINT fail_early CHECK ((substring(payload->'subject'->>'key' FROM 4))::int > 100)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRunner(q, pool, testRunnerConfig(t))
+	check := func(rep TaskReport, deleted, failed, batches, remaining int64) {
+		t.Helper()
+		if (rep.Error != "") != (failed > 0) || rep.Counts["expired_images_deleted"] != deleted || rep.Counts["expired_images_failed"] != failed || rep.Counts["expired_image_batches"] != batches || rep.Counts["expired_images_pending"] != remaining || rep.Counts["image_cleanups_pending"] != 0 {
+			t.Fatalf("wrong progress: %+v", rep)
+		}
+		var userCount, albumCount, events int64
+		err := pool.QueryRow(ctx, `SELECT (SELECT image_num FROM users WHERE id=$1),(SELECT image_num FROM albums WHERE id=$2),
+   (SELECT count(*) FROM outbox_events WHERE type='image.deleted' AND payload->'data'->>'deleted_by'='system')`, owner.ID, album.ID).Scan(&userCount, &albumCount, &events)
+		if err != nil || userCount != remaining || albumCount != remaining || events != 250-remaining {
+			t.Fatalf("user %d album %d events %d err %v", userCount, albumCount, events, err)
+		}
+	}
+	check(r.Cleanup(ctx), 150, 100, 3, 100)
+	if _, err := pool.Exec(ctx, "ALTER TABLE outbox_events DROP CONSTRAINT fail_early"); err != nil {
+		t.Fatal(err)
+	}
+	check(r.Cleanup(ctx), 100, 0, 1, 0)
+	check(r.Cleanup(ctx), 0, 0, 0, 0)
+}
+
+func TestCleanupRechecksExpirationBeforeDeletion(t *testing.T) {
+	pool, q := testutil.SetupDB(t)
+	ctx := t.Context()
+	// Both rows are selected together. Extend the second row while the first is deleted.
+	_, err := pool.Exec(ctx, `INSERT INTO images(key,name,mimetype,extension,md5,sha1,expires_at)
+ SELECT 'ttl'||i,'file','image/png','png',md5(i::text),repeat('b',40),NOW()-interval '1 day' FROM generate_series(1,2) i;
+ CREATE FUNCTION extend_ttl() RETURNS trigger AS $$ BEGIN
+  UPDATE images SET expires_at=NOW()+interval '1 day' WHERE key='ttl2';
+  RETURN OLD;
+ END $$ LANGUAGE plpgsql;
+ CREATE TRIGGER extend_expiry AFTER DELETE ON images FOR EACH ROW WHEN (OLD.key='ttl1') EXECUTE FUNCTION extend_ttl()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := NewRunner(q, pool, testRunnerConfig(t)).Cleanup(ctx)
+	if rep.Error != "" || rep.Counts["expired_images_deleted"] != 1 || rep.Counts["expired_images_pending"] != 0 {
+		t.Fatalf("cleanup: %+v", rep)
+	}
+	if _, err := q.GetImageByKey(ctx, "ttl2"); err != nil {
+		t.Fatalf("renewed image removed: %v", err)
+	}
+}
+
+func TestExpiryRetryBackoff(t *testing.T) {
+	rep := TaskReport{Counts: map[string]int64{"expired_images_pending": 1, "expired_images_failed": 1}}
+	var delay time.Duration
+	for _, minutes := range []int{1, 2, 4, 8, 16, 32, 60, 60} {
+		delay = nextExpiryRetry(rep, 100, delay)
+		if delay != time.Duration(minutes)*time.Minute {
+			t.Fatalf("delay = %v, want %d minutes", delay, minutes)
+		}
+	}
+	rep.Counts["expired_images_failed"] = 0
+	if nextExpiryRetry(rep, 100, delay) != time.Minute || nextExpiryRetry(rep, 0, delay) != 0 {
+		t.Fatal("wrong backlog or disabled delay")
+	}
+	rep.Counts["expired_images_pending"] = 0
+	if nextExpiryRetry(rep, 100, delay) != 0 {
+		t.Fatal("expected hourly cadence after recovery")
+	}
+}
+
 func TestRunOnceResumesPendingEvents(t *testing.T) {
 	pool, q := testutil.SetupDB(t)
 	ctx := t.Context()

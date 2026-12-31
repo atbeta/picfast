@@ -140,19 +140,30 @@ func (r *Runner) runWebhooks(ctx context.Context) (rep TaskReport) {
 
 // Cleanup runs the hourly cleanup once under the cleanup advisory lock:
 // expired images, webhook delivery/outbox retention, and audit-log retention.
-func (r *Runner) Cleanup(ctx context.Context) TaskReport {
+func (r *Runner) Cleanup(ctx context.Context) (rep TaskReport) {
 	start := time.Now()
-	rep := TaskReport{State: stateRan, Counts: map[string]int64{}}
+	rep = TaskReport{State: stateRan, Counts: map[string]int64{}}
 	defer func() { rep.DurationMS = time.Since(start).Milliseconds() }()
 
 	acquired, err := pglock.TryWithLock(ctx, r.pool, pglock.KeyJobsCleanup, func(ctx context.Context) error {
 		return r.cleanupLocked(ctx, &rep)
 	})
-	if err != nil {
-		rep.Error = err.Error()
-	}
 	if !acquired {
 		rep.State = stateSkipped
+	} else {
+		// Retries have their own job leases. Release the global cleanup
+		// advisory lock before waiting for another storage pass.
+		completed, failed, retryErr := r.retryImageCleanups(ctx)
+		rep.Counts["image_cleanups_completed"] = int64(completed)
+		rep.Counts["image_cleanups_failed"] = int64(failed)
+		pending, countErr := r.queries.CountPendingImageCleanups(ctx)
+		if countErr == nil {
+			rep.Counts["image_cleanups_pending"] = pending
+		}
+		err = errors.Join(err, retryErr, countErr)
+	}
+	if err != nil {
+		rep.Error = err.Error()
 	}
 	return rep
 }
@@ -160,19 +171,26 @@ func (r *Runner) Cleanup(ctx context.Context) TaskReport {
 func (r *Runner) cleanupLocked(ctx context.Context, rep *TaskReport) error {
 	var retErr error
 
-	deleted, err := r.deleter.CleanExpiredImages(ctx, int32(r.cfg.Server.ExpiredCleanupBatchSize))
+	expired, err := r.deleter.CleanExpiredImages(ctx, int32(r.cfg.Server.ExpiredCleanupBatchSize))
 	if err != nil {
 		slog.Warn("failed to clean expired images", "error", err)
-		retErr = err
-	} else if deleted > 0 {
-		slog.Info("cleaned expired images", "deleted", deleted)
+		retErr = errors.Join(retErr, err)
+	} else if expired.Deleted > 0 {
+		slog.Info("cleaned expired images", "deleted", expired.Deleted)
 	}
-	rep.Counts["expired_images_deleted"] = int64(deleted)
+	rep.Counts["expired_images_deleted"] = int64(expired.Deleted)
+	rep.Counts["expired_images_failed"] = int64(expired.Failed)
+	rep.Counts["expired_image_batches"] = int64(expired.Batches)
+	remaining, countErr := r.queries.CountExpiredImages(ctx)
+	if countErr == nil {
+		rep.Counts["expired_images_pending"] = remaining
+	}
+	retErr = errors.Join(retErr, countErr)
 
 	if r.cfg.Webhook.Enabled {
 		if n, err := r.queries.DeleteOldWebhookDeliveries(ctx, webhookDeliveryRetentionDays); err != nil {
 			slog.Warn("failed to clean old webhook deliveries", "error", err)
-			retErr = err
+			retErr = errors.Join(retErr, err)
 		} else {
 			rep.Counts["webhook_deliveries_deleted"] = n
 			if n > 0 {
@@ -181,7 +199,7 @@ func (r *Runner) cleanupLocked(ctx context.Context, rep *TaskReport) error {
 		}
 		if n, err := r.queries.DeleteOldOutboxEvents(ctx, webhookDeliveryRetentionDays); err != nil {
 			slog.Warn("failed to clean old outbox events", "error", err)
-			retErr = err
+			retErr = errors.Join(retErr, err)
 		} else {
 			rep.Counts["outbox_events_deleted"] = n
 			if n > 0 {
@@ -192,7 +210,7 @@ func (r *Runner) cleanupLocked(ctx context.Context, rep *TaskReport) error {
 
 	if n, err := r.queries.DeleteOldAuthChallenges(ctx); err != nil {
 		slog.Warn("failed to clean old auth challenges", "error", err)
-		retErr = err
+		retErr = errors.Join(retErr, err)
 	} else {
 		rep.Counts["auth_challenges_deleted"] = n
 		if n > 0 {
@@ -203,7 +221,7 @@ func (r *Runner) cleanupLocked(ctx context.Context, rep *TaskReport) error {
 	if retentionDays := int32(r.cfg.AppSnapshot().AuditLogRetentionDays); retentionDays > 0 {
 		if n, err := r.queries.DeleteOldAuditLogs(ctx, retentionDays); err != nil {
 			slog.Warn("failed to clean old audit logs", "error", err)
-			retErr = err
+			retErr = errors.Join(retErr, err)
 		} else {
 			rep.Counts["audit_logs_deleted"] = n
 			if n > 0 {
@@ -212,14 +230,7 @@ func (r *Runner) cleanupLocked(ctx context.Context, rep *TaskReport) error {
 		}
 	}
 
-	completed, failed, err := r.retryImageCleanups(ctx)
-	rep.Counts["image_cleanups_completed"] = int64(completed)
-	rep.Counts["image_cleanups_failed"] = int64(failed)
-	pending, countErr := r.queries.CountPendingImageCleanups(ctx)
-	if countErr == nil {
-		rep.Counts["image_cleanups_pending"] = pending
-	}
-	return errors.Join(retErr, err, countErr)
+	return retErr
 }
 
 // Bound the whole pass as well as individual storage attempts. An expired
@@ -258,16 +269,23 @@ func (r *Runner) Stop() {
 
 func (r *Runner) cleanupLoop() {
 	defer r.wg.Done()
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
+	sweep := time.NewTimer(time.Hour)
+	defer sweep.Stop()
+	var backoff time.Duration
 	retries := time.NewTimer(0)
 	defer retries.Stop()
 	for {
 		select {
 		case <-r.cleanupStop:
 			return
-		case <-ticker.C:
-			r.Cleanup(context.Background())
+		case <-sweep.C:
+			report := r.Cleanup(context.Background())
+			backoff = nextExpiryRetry(report, r.cfg.Server.ExpiredCleanupBatchSize, backoff)
+			if backoff > 0 {
+				sweep.Reset(backoff)
+			} else {
+				sweep.Reset(time.Hour)
+			}
 		case <-retries.C:
 			if _, _, err := r.retryImageCleanups(context.Background()); err != nil {
 				slog.Warn("image cleanup retry pass failed", "error", err)
@@ -275,4 +293,16 @@ func (r *Runner) cleanupLoop() {
 			retries.Reset(time.Minute)
 		}
 	}
+}
+
+// Zero restores the hourly cadence. Drain a time-limited backlog promptly,
+// but back off when the same failing rows keep returning.
+func nextExpiryRetry(report TaskReport, batchSize int, previous time.Duration) time.Duration {
+	if batchSize <= 0 || report.Counts["expired_images_pending"] == 0 {
+		return 0
+	}
+	if report.Counts["expired_images_failed"] == 0 || previous == 0 {
+		return time.Minute
+	}
+	return min(2*previous, time.Hour)
 }
