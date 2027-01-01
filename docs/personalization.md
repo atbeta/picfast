@@ -52,10 +52,10 @@ account         │ (admin 在 admin 页面管理其他用户)          │ name
 
 - `site_settings.theme_config` JSONB 字段，结构：
   ```json
-  { "mode": "system", "custom_css": "" }
+  { "mode": "system", "accent_color": "", "ambient_color": true, "skin": "default", "custom_css": "" }
   ```
 - `mode`：可选 `light` / `dark` / `system`，作为未登录访客的兜底；登录后由 `next-themes` 用户本地选择接管。
-- `custom_css`：原样注入到站点的 `<style id="picfast-site-theme">` 标签，在内置主题的变量之后生效。
+- `custom_css`：原样注入到站点的 `<style id="picfast-site-theme">` 标签，在官方界面及所有皮肤的自身样式之后生效。
 
 ### 3.2 6 个预设的历史
 

@@ -1,10 +1,16 @@
 import api from './api'
 import type { ThemeConfig } from './theme-config'
+import type { InterfaceConfig } from './interface-config'
+import type { ExperienceConfig } from './experience-config'
 
 export interface SiteConfig {
   app_name: string
   site_description: string
   favicon_url: string
+  logo_url: string
+  logo_dark_url: string
+  logo_alt: string
+  show_site_name: boolean
   allow_guest_upload: boolean
   guest_capacity_bytes: number
   allow_registration: boolean
@@ -26,6 +32,8 @@ export interface SiteConfig {
   analytics_provider: string
   analytics_config: Record<string, unknown>
   theme_config: ThemeConfig
+  interface_config: InterfaceConfig
+  experience_config: ExperienceConfig
   default_copy_format: string
   copy_template: string
   github_url: string

@@ -1,42 +1,206 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Controller, useWatch } from 'react-hook-form'
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { uploadImageAuth } from '@/lib/console-api'
+import { downloadBrandPreset, parseBrandPreset } from '@/lib/brand-preset'
 import {
   analyticsPayload,
   fieldInputCls,
   fieldTextareaCls,
+  experiencePayload,
+  interfacePayload,
   themePayload,
   useAdminSettingsForm,
 } from './form'
+import { LinkListField } from './link-list-field'
+import { HomeBlocksField } from './home-blocks-field'
 import {
   SettingField,
   SettingsPageLayout,
 } from './shared'
 
+interface BrandAssetInputProps {
+  name: string
+  value: string
+  onChange: (value: string) => void
+  accept: string
+  placeholder: string
+  square?: boolean
+}
+
+function BrandAssetInput({ name, value, onChange, accept, placeholder, square = false }: BrandAssetInputProps) {
+  const { t } = useTranslation()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadMessage, setUploadMessage] = useState('')
+
+  const upload = async (files: FileList | null) => {
+    const file = files?.[0]
+    if (!file) return
+    setUploadMessage('')
+    setUploading(true)
+    try {
+      const result = await uploadImageAuth(file, { permission: 1 })
+      onChange(result.links.url)
+      setUploadMessage(t('admin.brandAssetUploadSuccess'))
+    } catch {
+      setUploadMessage(t('admin.brandAssetUploadFailed'))
+    } finally {
+      setUploading(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <input name={name} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className={fieldInputCls} />
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={uploading}
+          className="rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+        >
+          {uploading ? t('admin.brandAssetUploading') : t('admin.brandAssetUpload')}
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={accept}
+          className="hidden"
+          onChange={(event) => void upload(event.target.files)}
+        />
+        {uploadMessage ? <p className="text-sm text-muted-foreground">{uploadMessage}</p> : null}
+      </div>
+      {value ? (
+        <div className="flex min-h-10 items-center gap-3 rounded-lg border border-border/60 bg-muted/20 p-2">
+          <img
+            src={value}
+            alt={t('admin.brandAssetPreview')}
+            className={square ? 'size-8 rounded-sm object-contain' : 'h-8 max-w-48 object-contain'}
+          />
+          <span className="text-xs text-muted-foreground">{t('admin.brandAssetPreview')}</span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function AdminSiteSettingsPage() {
   const { t } = useTranslation()
   const state = useAdminSettingsForm()
-  const { register, control, handleSubmit, setValue, watch } = state.form
-  const [uploading, setUploading] = useState(false)
-  const [uploadMsg, setUploadMsg] = useState('')
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const faviconURL = watch('favicon_url')
+  const { register, control, handleSubmit } = state.form
+  const presetInputRef = useRef<HTMLInputElement>(null)
   const analyticsProvider = useWatch({ control, name: 'analytics_provider' }) || ''
 
-  const onSubmit = handleSubmit((form) =>
-    state.saveSettings({
+  const exportPreset = () => {
+    const form = state.form.getValues()
+    downloadBrandPreset({
+      app_name: form.app_name,
+      site_description: form.site_description,
+      favicon_url: form.favicon_url,
+      logo_url: form.logo_url,
+      logo_dark_url: form.logo_dark_url,
+      logo_alt: form.logo_alt,
+      show_site_name: form.show_site_name,
+      show_powered_by: form.show_powered_by,
+      guest_upload_notice_title: form.guest_upload_notice_title,
+      guest_upload_notice_subtitle: form.guest_upload_notice_subtitle,
+      show_login_link: form.show_login_link,
+      interface_config: interfacePayload(form),
+      theme_config: {
+        mode: form.theme_mode,
+        accent_color: form.theme_accent_color,
+        ambient_color: form.theme_ambient_color,
+        font_family: form.theme_font_family || undefined,
+        border_radius: form.theme_border_radius,
+        content_width: form.theme_content_width || undefined,
+        density: form.theme_density || undefined,
+        motion: form.theme_motion || undefined,
+        custom_css: form.theme_custom_css,
+      },
+      experience_config: experiencePayload(form),
+    })
+    toast.success(t('admin.brandPresetExported'))
+  }
+
+  const importPreset = async (files: FileList | null) => {
+    const file = files?.[0]
+    if (!file) return
+    try {
+      const preset = parseBrandPreset(await file.text())
+      const current = state.form.getValues()
+      const settings = preset.settings
+      state.form.reset({
+        ...current,
+        app_name: settings.app_name,
+        site_description: settings.site_description,
+        favicon_url: settings.favicon_url,
+        logo_url: settings.logo_url,
+        logo_dark_url: settings.logo_dark_url,
+        logo_alt: settings.logo_alt,
+        show_site_name: settings.show_site_name,
+        show_powered_by: settings.show_powered_by,
+        guest_upload_notice_title: settings.guest_upload_notice_title,
+        guest_upload_notice_subtitle: settings.guest_upload_notice_subtitle,
+        show_login_link: settings.show_login_link,
+        header_links: settings.interface_config.header_links ?? [],
+        footer_links: settings.interface_config.footer_links ?? [],
+        copyright_text: settings.interface_config.copyright_text ?? '',
+        theme_mode: settings.theme_config.mode ?? 'system',
+        theme_accent_color: settings.theme_config.accent_color ?? '',
+        theme_ambient_color: settings.theme_config.ambient_color ?? true,
+        theme_font_family: settings.theme_config.font_family ?? '',
+        theme_border_radius: settings.theme_config.border_radius ?? '',
+        theme_content_width: settings.theme_config.content_width ?? '',
+        theme_density: settings.theme_config.density ?? '',
+        theme_motion: settings.theme_config.motion ?? '',
+        theme_custom_css: settings.theme_config.custom_css ?? '',
+        home_eyebrow_zh: settings.experience_config?.home?.eyebrow?.['zh-CN'] ?? current.home_eyebrow_zh,
+        home_eyebrow_en: settings.experience_config?.home?.eyebrow?.['en-US'] ?? current.home_eyebrow_en,
+        home_title_zh: settings.experience_config?.home?.title?.['zh-CN'] ?? current.home_title_zh,
+        home_title_en: settings.experience_config?.home?.title?.['en-US'] ?? current.home_title_en,
+        home_subtitle_zh: settings.experience_config?.home?.subtitle?.['zh-CN'] ?? current.home_subtitle_zh,
+        home_subtitle_en: settings.experience_config?.home?.subtitle?.['en-US'] ?? current.home_subtitle_en,
+        home_announcement_zh: settings.experience_config?.home?.announcement?.['zh-CN'] ?? current.home_announcement_zh,
+        home_announcement_en: settings.experience_config?.home?.announcement?.['en-US'] ?? current.home_announcement_en,
+        home_announcement_url: settings.experience_config?.home?.announcement_url ?? current.home_announcement_url,
+        home_blocks: settings.experience_config?.home?.blocks ?? current.home_blocks,
+      })
+      toast.success(t('admin.brandPresetImported'))
+    } catch {
+      toast.error(t('admin.brandPresetImportFailed'))
+    } finally {
+      if (presetInputRef.current) presetInputRef.current.value = ''
+    }
+  }
+
+  const onSubmit = handleSubmit((form) => {
+    const interfaceConfig = interfacePayload(form)
+    const footerLinks = interfaceConfig.footer_links ?? []
+    const legacyURL = (index: number) => {
+      const url = footerLinks[index]?.url ?? ''
+      return /^https?:\/\//i.test(url) ? url : ''
+    }
+    return state.saveSettings({
       app_name: form.app_name,
       app_url: form.app_url,
       site_description: form.site_description,
       favicon_url: form.favicon_url,
-      footer_text_1: form.footer_text_1,
-      footer_link_1: form.footer_link_1,
-      footer_text_2: form.footer_text_2,
-      footer_link_2: form.footer_link_2,
+      logo_url: form.logo_url,
+      logo_dark_url: form.logo_dark_url,
+      logo_alt: form.logo_alt,
+      show_site_name: form.show_site_name,
+      footer_text_1: footerLinks[0]?.label ?? '',
+      footer_link_1: legacyURL(0),
+      footer_text_2: footerLinks[1]?.label ?? '',
+      footer_link_2: legacyURL(1),
+      interface_config: interfaceConfig,
+      experience_config: experiencePayload(form),
       show_powered_by: form.show_powered_by,
       guest_upload_notice_title: form.guest_upload_notice_title,
       guest_upload_notice_subtitle: form.guest_upload_notice_subtitle,
@@ -44,25 +208,8 @@ export function AdminSiteSettingsPage() {
       theme_config: themePayload(form, state.data?.theme_config),
       analytics_provider: form.analytics_provider,
       analytics_config: analyticsPayload(form),
-    }),
-  )
-
-  const onPickFavicon = async (files: FileList | null) => {
-    const file = files?.[0]
-    if (!file) return
-    setUploadMsg('')
-    setUploading(true)
-    try {
-      const result = await uploadImageAuth(file, { permission: 1 })
-      setValue('favicon_url', result.links.url, { shouldDirty: true })
-      setUploadMsg(t('admin.faviconUploadSuccess'))
-    } catch {
-      setUploadMsg(t('admin.faviconUploadFailed'))
-    } finally {
-      setUploading(false)
-      if (fileInputRef.current) fileInputRef.current.value = ''
-    }
-  }
+    })
+  })
 
   return (
     <SettingsPageLayout
@@ -71,6 +218,28 @@ export function AdminSiteSettingsPage() {
       state={state}
       onSubmit={onSubmit}
     >
+      <section className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/60 bg-muted/20 p-4">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">{t('admin.brandPresetTitle')}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t('admin.brandPresetDesc')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={exportPreset} className="rounded-lg border border-input bg-background px-3 py-2 text-xs font-medium hover:bg-muted">
+            {t('admin.brandPresetExport')}
+          </button>
+          <button type="button" onClick={() => presetInputRef.current?.click()} className="rounded-lg border border-input bg-background px-3 py-2 text-xs font-medium hover:bg-muted">
+            {t('admin.brandPresetImport')}
+          </button>
+          <input
+            ref={presetInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(event) => void importPreset(event.target.files)}
+          />
+        </div>
+      </section>
+
       <SettingField label={t('admin.appName')}>
         <input {...register('app_name')} className={fieldInputCls} />
       </SettingField>
@@ -88,61 +257,106 @@ export function AdminSiteSettingsPage() {
       </SettingField>
 
       <SettingField label={t('admin.faviconUrl')} hint={t('admin.faviconUrlDesc')}>
-        <div className="space-y-3">
-          <input {...register('favicon_url')} placeholder="https://your-domain.com/favicon.ico" className={fieldInputCls} />
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              className="rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            >
-              {uploading ? t('admin.faviconUploading') : t('admin.faviconUpload')}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
+        <Controller
+          name="favicon_url"
+          control={control}
+          render={({ field }) => (
+            <BrandAssetInput
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
               accept=".ico,.png,.svg,image/x-icon,image/png,image/svg+xml"
-              className="hidden"
-              onChange={(e) => {
-                void onPickFavicon(e.target.files)
-              }}
+              placeholder="https://your-domain.com/favicon.ico"
+              square
             />
-            {uploadMsg ? <p className="text-sm text-muted-foreground">{uploadMsg}</p> : null}
-          </div>
-          {faviconURL ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <img src={faviconURL} alt="favicon preview" className="h-5 w-5 rounded-sm border border-border object-contain" />
-              <span>{t('admin.faviconPreview')}</span>
-            </div>
-          ) : null}
-        </div>
+          )}
+        />
       </SettingField>
 
       <div className="border-t border-border/40 pt-6">
         <div className="mb-4">
-          <h3 className="text-sm font-semibold text-foreground">{t('admin.sectionFooterInfo')}</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t('admin.sectionFooterInfoDesc')}</p>
+          <h3 className="text-sm font-semibold text-foreground">{t('admin.sectionBrandLogo')}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t('admin.sectionBrandLogoDesc')}</p>
+        </div>
+        <div className="grid gap-5 lg:grid-cols-2">
+          <SettingField label={t('admin.logoUrl')} hint={t('admin.logoUrlDesc')}>
+            <Controller
+              name="logo_url"
+              control={control}
+              render={({ field }) => (
+                <BrandAssetInput
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  accept=".png,.svg,.webp,image/png,image/svg+xml,image/webp"
+                  placeholder="https://your-domain.com/logo.svg"
+                />
+              )}
+            />
+          </SettingField>
+          <SettingField label={t('admin.logoDarkUrl')} hint={t('admin.logoDarkUrlDesc')}>
+            <Controller
+              name="logo_dark_url"
+              control={control}
+              render={({ field }) => (
+                <BrandAssetInput
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  accept=".png,.svg,.webp,image/png,image/svg+xml,image/webp"
+                  placeholder="https://your-domain.com/logo-dark.svg"
+                />
+              )}
+            />
+          </SettingField>
+        </div>
+        <div className="mt-4">
+          <SettingField label={t('admin.logoAlt')} hint={t('admin.logoAltDesc')}>
+            <input {...register('logo_alt')} placeholder={t('admin.logoAltPlaceholder')} className={fieldInputCls} />
+          </SettingField>
+        </div>
+        <div className="mt-4 rounded-xl border border-border/60 bg-muted/20 p-4 md:p-5">
+          <Controller
+            name="show_site_name"
+            control={control}
+            render={({ field }) => (
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">{t('admin.showSiteName')}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{t('admin.showSiteNameDesc')}</p>
+                </div>
+                <Switch checked={field.value} onCheckedChange={field.onChange} id="show_site_name" />
+              </div>
+            )}
+          />
+        </div>
+      </div>
+
+      <div className="border-t border-border/40 pt-6">
+        <div className="mb-4">
+          <h3 className="text-sm font-semibold text-foreground">{t('admin.sectionNavigationFooter')}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t('admin.sectionNavigationFooterDesc')}</p>
         </div>
 
         <div className="flex flex-col gap-4">
-          <div className="space-y-4 rounded-xl border border-border/60 bg-muted/20 p-4 md:p-5">
-            <SettingField label={t('admin.footerFieldText')} hint={t('admin.footerFieldTextHint')}>
-              <input {...register('footer_text_1')} className={fieldInputCls} />
-            </SettingField>
-            <SettingField label={t('admin.footerFieldLink')} hint={t('admin.footerFieldLinkHint')}>
-              <input {...register('footer_link_1')} placeholder="https://" className={fieldInputCls} />
-            </SettingField>
-          </div>
-
-          <div className="space-y-4 rounded-xl border border-border/60 bg-muted/20 p-4 md:p-5">
-            <SettingField label={t('admin.footerFieldText')} hint={t('admin.footerFieldTextHint')}>
-              <input {...register('footer_text_2')} className={fieldInputCls} />
-            </SettingField>
-            <SettingField label={t('admin.footerFieldLink')} hint={t('admin.footerFieldLinkHint')}>
-              <input {...register('footer_link_2')} placeholder="https://" className={fieldInputCls} />
-            </SettingField>
-          </div>
+          <LinkListField
+            control={control}
+            register={register}
+            name="header_links"
+            title={t('admin.headerLinks')}
+            description={t('admin.headerLinksDesc')}
+            requireURL
+          />
+          <LinkListField
+            control={control}
+            register={register}
+            name="footer_links"
+            title={t('admin.footerLinks')}
+            description={t('admin.footerLinksDesc')}
+          />
+          <SettingField label={t('admin.copyrightText')} hint={t('admin.copyrightTextDesc')}>
+            <input {...register('copyright_text')} maxLength={200} placeholder={t('admin.copyrightTextPlaceholder')} className={fieldInputCls} />
+          </SettingField>
         </div>
         <div className="mt-4 rounded-xl border border-border/60 bg-muted/20 p-4 md:p-5">
           <Controller
@@ -162,6 +376,36 @@ export function AdminSiteSettingsPage() {
               </div>
             )}
           />
+        </div>
+      </div>
+
+      <div className="border-t border-border/40 pt-6">
+        <div className="mb-4">
+          <h3 className="text-sm font-semibold text-foreground">{t('admin.sectionHomeContent')}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t('admin.sectionHomeContentDesc')}</p>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {([
+            ['eyebrow', 'home_eyebrow_zh', 'home_eyebrow_en', t('admin.homeEyebrow')],
+            ['title', 'home_title_zh', 'home_title_en', t('admin.homeTitle')],
+            ['subtitle', 'home_subtitle_zh', 'home_subtitle_en', t('admin.homeSubtitle')],
+            ['announcement', 'home_announcement_zh', 'home_announcement_en', t('admin.homeAnnouncement')],
+          ] as const).map(([, zhName, enName, label]) => (
+            <div key={zhName} className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-4">
+              <div className="text-sm font-medium">{label}</div>
+              <input {...register(zhName)} placeholder="中文文案" className={fieldInputCls} />
+              <input {...register(enName)} placeholder="English text" className={fieldInputCls} />
+            </div>
+          ))}
+        </div>
+        <div className="mt-4">
+          <SettingField label={t('admin.homeAnnouncementURL')} hint={t('admin.homeAnnouncementURLDesc')}>
+            <input {...register('home_announcement_url')} placeholder="https:// 或 /path" className={fieldInputCls} />
+          </SettingField>
+        </div>
+        <div className="mt-4">
+          <h4 className="mb-3 text-sm font-medium">{t('admin.homeBlocks')}</h4>
+          <HomeBlocksField control={control} register={register} />
         </div>
       </div>
 

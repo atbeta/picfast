@@ -208,6 +208,7 @@
 
   var confettiColors = ['#ff8fb1', '#ffd84d', '#8ef0c6', '#8fd3ff', '#c8b6ff', '#ff6b6b'];
   function confetti() {
+    if (pf.boot.settings && pf.boot.settings.confetti === false) return;
     var layer = document.getElementById('confettiLayer');
     for (var i = 0; i < 44; i++) {
       var p = h('span', { class: 'confetti-piece' });
@@ -426,10 +427,12 @@
   }
 
   function updateChrome() {
-    document.getElementById('brand').textContent = (pf.boot.app_name || 'PicFast');
+    document.body.classList.toggle('no-sticker-shadow', !!(pf.boot.settings && pf.boot.settings.sticker_shadows === false));
+    pf.renderBrand(document.getElementById('brand'));
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
     document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? '☀' : '☾';
     buildNav();
+    pf.renderHeaderLinks(document.getElementById('nav'));
   }
 
   document.getElementById('langBtn').addEventListener('click', function () {
@@ -536,8 +539,8 @@
     }).catch(function () {});
     var heroLeft = h('div', null, [
       guestBadge,
-      h('h1', { class: 'pop-title' }, [t('titleA'), h('br'), h('span', { class: 'hl', text: t('titleB') })]),
-      h('p', { class: 'pop-sub', text: t('lead') }),
+      h('h1', { class: 'pop-title' }, pf.content('title') ? [pf.content('title')] : [t('titleA'), h('br'), h('span', { class: 'hl', text: t('titleB') })]),
+      h('p', { class: 'pop-sub', text: pf.content('subtitle') || t('lead') }),
       h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, [
         h('a', { href: '/gallery', class: 'btn-pop pink', text: t('navGallery') + ' →' }),
         guestCapPill,
@@ -545,6 +548,9 @@
     ]);
 
     app.appendChild(h('div', { class: 'pop-hero' }, [heroLeft, h('div', null, [dz, input])]));
+    var customContent = h('div');
+    app.appendChild(customContent);
+    pf.renderHomeContent(customContent, { showHero: false });
     app.appendChild(resultHost);
 
     function startGuest(files) {

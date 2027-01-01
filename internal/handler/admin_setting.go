@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,10 @@ type updateSettingsRequest struct {
 	AppURL                    *string          `json:"app_url"`
 	SiteDescription           *string          `json:"site_description"`
 	FaviconURL                *string          `json:"favicon_url"`
+	LogoURL                   *string          `json:"logo_url"`
+	LogoDarkURL               *string          `json:"logo_dark_url"`
+	LogoAlt                   *string          `json:"logo_alt"`
+	ShowSiteName              *bool            `json:"show_site_name"`
 	AllowGuestUpload          *bool            `json:"allow_guest_upload"`
 	GuestCapacityBytes        *int64           `json:"guest_capacity_bytes"`
 	AllowRegistration         *bool            `json:"allow_registration"`
@@ -68,6 +73,8 @@ type updateSettingsRequest struct {
 	AnalyticsProvider         *string          `json:"analytics_provider"`
 	AnalyticsConfig           *json.RawMessage `json:"analytics_config"`
 	ThemeConfig               *json.RawMessage `json:"theme_config"`
+	InterfaceConfig           *json.RawMessage `json:"interface_config"`
+	ExperienceConfig          *json.RawMessage `json:"experience_config"`
 }
 
 func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -97,11 +104,36 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		setter.SetSiteDescription(*req.SiteDescription)
 	}
 	if req.FaviconURL != nil {
-		if err := validateOptionalURL(*req.FaviconURL); err != nil {
+		if err := validateExperienceURL(*req.FaviconURL, true); err != nil {
 			Fail(w, http.StatusBadRequest, "invalid favicon_url")
 			return
 		}
 		setter.SetFaviconURL(*req.FaviconURL)
+	}
+	if req.LogoURL != nil || req.LogoDarkURL != nil || req.LogoAlt != nil || req.ShowSiteName != nil {
+		_, app := h.config.RuntimeSnapshot()
+		logoURL, logoDarkURL, logoAlt, showSiteName := app.LogoURL, app.LogoDarkURL, app.LogoAlt, app.ShowSiteName
+		if req.LogoURL != nil {
+			if err := validateExperienceURL(*req.LogoURL, true); err != nil {
+				Fail(w, http.StatusBadRequest, "invalid logo_url")
+				return
+			}
+			logoURL = *req.LogoURL
+		}
+		if req.LogoDarkURL != nil {
+			if err := validateExperienceURL(*req.LogoDarkURL, true); err != nil {
+				Fail(w, http.StatusBadRequest, "invalid logo_dark_url")
+				return
+			}
+			logoDarkURL = *req.LogoDarkURL
+		}
+		if req.LogoAlt != nil {
+			logoAlt = *req.LogoAlt
+		}
+		if req.ShowSiteName != nil {
+			showSiteName = *req.ShowSiteName
+		}
+		setter.SetBrand(logoURL, logoDarkURL, logoAlt, showSiteName)
 	}
 	if req.AllowGuestUpload != nil {
 		setter.SetAllowGuestUpload(*req.AllowGuestUpload)
@@ -239,6 +271,28 @@ func (h *AdminSettingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		setter.SetThemeConfig(themeConfig)
 	}
+	if req.InterfaceConfig != nil {
+		interfaceConfig := cloneRawMessage(*req.InterfaceConfig)
+		if len(interfaceConfig) == 0 {
+			interfaceConfig = json.RawMessage(`{}`)
+		}
+		if err := validateInterfaceConfig(interfaceConfig); err != nil {
+			Fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		setter.SetInterfaceConfig(interfaceConfig)
+	}
+	if req.ExperienceConfig != nil {
+		experienceConfig := cloneRawMessage(*req.ExperienceConfig)
+		if len(experienceConfig) == 0 {
+			experienceConfig = json.RawMessage(`{}`)
+		}
+		if err := validateExperienceConfig(experienceConfig); err != nil {
+			Fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		setter.SetExperienceConfig(experienceConfig)
+	}
 	if err := h.persist(r.Context(), draft.Server, draft.App, req.ModerationMode); err != nil {
 		Fail(w, http.StatusInternalServerError, "failed to persist settings")
 		return
@@ -302,6 +356,10 @@ func (h *AdminSettingHandler) persist(ctx context.Context, server config.ServerC
 		GuestImageTtl:             app.GuestImageTTL.String(),
 		SiteDescription:           app.SiteDescription,
 		FaviconUrl:                app.FaviconURL,
+		LogoUrl:                   app.LogoURL,
+		LogoDarkUrl:               app.LogoDarkURL,
+		LogoAlt:                   app.LogoAlt,
+		ShowSiteName:              app.ShowSiteName,
 		FooterText1:               app.FooterText1,
 		FooterLink1:               app.FooterLink1,
 		FooterText2:               app.FooterText2,
@@ -313,6 +371,8 @@ func (h *AdminSettingHandler) persist(ctx context.Context, server config.ServerC
 		AnalyticsProvider:         app.AnalyticsProvider,
 		AnalyticsConfig:           normalizedRawMessage(app.AnalyticsConfig),
 		ThemeConfig:               normalizedRawMessage(app.ThemeConfig),
+		InterfaceConfig:           normalizedRawMessage(app.InterfaceConfig),
+		ExperienceConfig:          normalizedRawMessage(app.ExperienceConfig),
 	}
 	var saved sqlc.SiteSetting
 	batch := events.NewBatch(h.emitter)
@@ -353,6 +413,10 @@ func (h *AdminSettingHandler) settingsResponse(includeMailReady bool) map[string
 		"app_url":                      server.BaseURL,
 		"site_description":             app.SiteDescription,
 		"favicon_url":                  app.FaviconURL,
+		"logo_url":                     app.LogoURL,
+		"logo_dark_url":                app.LogoDarkURL,
+		"logo_alt":                     app.LogoAlt,
+		"show_site_name":               app.ShowSiteName,
 		"allow_guest_upload":           app.AllowGuestUpload,
 		"guest_capacity_bytes":         app.GuestCapacityBytes,
 		"allow_registration":           app.AllowRegistration,
@@ -375,6 +439,8 @@ func (h *AdminSettingHandler) settingsResponse(includeMailReady bool) map[string
 		"analytics_provider":           app.AnalyticsProvider,
 		"analytics_config":             normalizedRawMessage(app.AnalyticsConfig),
 		"theme_config":                 normalizedRawMessage(app.ThemeConfig),
+		"interface_config":             normalizedRawMessage(app.InterfaceConfig),
+		"experience_config":            normalizedRawMessage(app.ExperienceConfig),
 	}
 	if includeMailReady {
 		resp["require_email_verification"] = app.RequireEmailVerification && h.mailReady
@@ -395,7 +461,7 @@ func validateThemeConfig(raw json.RawMessage) error {
 	}
 	for key := range cfg {
 		switch key {
-		case "custom_css", "mode", "accent_color", "skin", "ambient_color":
+		case "custom_css", "mode", "accent_color", "skin", "ambient_color", "skin_settings", "font_family", "border_radius", "content_width", "density", "motion":
 		default:
 			return &badRequestError{"theme_config contains unknown field"}
 		}
@@ -429,7 +495,151 @@ func validateThemeConfig(raw json.RawMessage) error {
 			return &badRequestError{"theme_config ambient_color must be a boolean"}
 		}
 	}
+	if v, exists := cfg["font_family"]; exists {
+		value, ok := v.(string)
+		if !ok || (value != "" && value != "system" && value != "sans" && value != "serif" && value != "mono" && value != "rounded") {
+			return &badRequestError{"theme_config font_family is invalid"}
+		}
+	}
+	if v, exists := cfg["border_radius"]; exists {
+		value, ok := v.(string)
+		if !ok || (strings.TrimSpace(value) != "" && !isSafeCSSLength(value)) {
+			return &badRequestError{"theme_config border_radius is invalid"}
+		}
+	}
+	if v, exists := cfg["content_width"]; exists {
+		value, ok := v.(string)
+		if !ok || (value != "" && value != "standard" && value != "wide" && value != "full") {
+			return &badRequestError{"theme_config content_width is invalid"}
+		}
+	}
+	if v, exists := cfg["density"]; exists {
+		value, ok := v.(string)
+		if !ok || (value != "" && value != "comfortable" && value != "compact") {
+			return &badRequestError{"theme_config density is invalid"}
+		}
+	}
+	if v, exists := cfg["motion"]; exists {
+		value, ok := v.(string)
+		if !ok || (value != "" && value != "full" && value != "reduced" && value != "none") {
+			return &badRequestError{"theme_config motion is invalid"}
+		}
+	}
+	if v, exists := cfg["skin_settings"]; exists {
+		settings, ok := v.(map[string]any)
+		if !ok || len(settings) > 64 || len(normalizedRawMessage(raw)) > 65536 {
+			return &badRequestError{"theme_config skin_settings is invalid or too large"}
+		}
+		for id, value := range settings {
+			if !skinIDPattern.MatchString(id) {
+				return &badRequestError{"theme_config skin_settings contains an invalid skin id"}
+			}
+			if _, ok := value.(map[string]any); !ok {
+				return &badRequestError{"theme_config skin_settings values must be objects"}
+			}
+		}
+	}
 	return nil
+}
+
+func validateInterfaceConfig(raw json.RawMessage) error {
+	normalized := normalizedRawMessage(raw)
+	if len(normalized) == 0 {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(normalized))
+	decoder.DisallowUnknownFields()
+	var cfg config.InterfaceConfig
+	if err := decoder.Decode(&cfg); err != nil {
+		return &badRequestError{"invalid interface_config"}
+	}
+	if len(cfg.CopyrightText) > 200 {
+		return &badRequestError{"interface_config copyright_text is too long"}
+	}
+	if err := validateInterfaceLinks("header_links", cfg.HeaderLinks, true); err != nil {
+		return err
+	}
+	return validateInterfaceLinks("footer_links", cfg.FooterLinks, false)
+}
+
+func validateInterfaceLinks(field string, links []config.SiteLink, requireURL bool) error {
+	if len(links) > 12 {
+		return &badRequestError{"interface_config " + field + " has too many items"}
+	}
+	for _, link := range links {
+		if strings.TrimSpace(link.Label) == "" || len(link.Label) > 80 || len(link.URL) > 2048 {
+			return &badRequestError{"interface_config " + field + " contains an invalid item"}
+		}
+		value := strings.TrimSpace(link.URL)
+		if value == "" {
+			if requireURL {
+				return &badRequestError{"interface_config " + field + " requires a URL"}
+			}
+			continue
+		}
+		if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
+			continue
+		}
+		if err := validateOptionalURL(value); err != nil {
+			return &badRequestError{"interface_config " + field + " contains an invalid URL"}
+		}
+	}
+	return nil
+}
+
+func validateExperienceConfig(raw json.RawMessage) error {
+	normalized := normalizedRawMessage(raw)
+	if len(normalized) == 0 {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(normalized))
+	decoder.DisallowUnknownFields()
+	var cfg config.ExperienceConfig
+	if err := decoder.Decode(&cfg); err != nil {
+		return &badRequestError{"invalid experience_config"}
+	}
+	for field, localized := range map[string]config.LocalizedText{
+		"eyebrow": cfg.Home.Eyebrow, "title": cfg.Home.Title, "subtitle": cfg.Home.Subtitle, "announcement": cfg.Home.Announcement,
+	} {
+		limit := 500
+		if field == "subtitle" {
+			limit = 1000
+		}
+		if len(localized) > 10 {
+			return &badRequestError{"experience_config " + field + " has too many locales"}
+		}
+		for locale, text := range localized {
+			if strings.TrimSpace(locale) == "" || len(locale) > 20 || len(text) > limit {
+				return &badRequestError{"experience_config " + field + " contains invalid localized text"}
+			}
+		}
+	}
+	if err := validateExperienceURL(cfg.Home.AnnouncementURL, true); err != nil {
+		return &badRequestError{"experience_config announcement_url is invalid"}
+	}
+	if len(cfg.Home.Blocks) > 6 {
+		return &badRequestError{"experience_config has too many home blocks"}
+	}
+	for _, block := range cfg.Home.Blocks {
+		if strings.TrimSpace(block.Title) == "" || len(block.Title) > 200 || len(block.Body) > 4000 || len(block.LinkLabel) > 80 || validateExperienceURL(block.LinkURL, true) != nil {
+			return &badRequestError{"experience_config contains an invalid home block"}
+		}
+	}
+	return nil
+}
+
+func validateExperienceURL(value string, allowEmpty bool) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		if allowEmpty {
+			return nil
+		}
+		return errors.New("empty URL")
+	}
+	if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
+		return nil
+	}
+	return validateOptionalURL(value)
 }
 
 var (

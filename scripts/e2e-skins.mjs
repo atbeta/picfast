@@ -229,6 +229,61 @@ async function main() {
     await adminApi('PATCH', '/images/' + memberKeys[0], { album_id: seedAlb.data.id })
   }
   const firstKey = memberKeys[0]
+  const darkLogoKey = memberKeys[1]
+  const brandSettings = await adminApi('PUT', '/admin/settings', {
+    app_name: 'E2E Brand',
+    site_description: 'E2E branded site description',
+    favicon_url: `/i/${firstKey}.png`,
+    logo_url: `/i/${firstKey}.png`,
+    logo_dark_url: `/i/${darkLogoKey}.png`,
+    logo_alt: 'E2E Brand Logo',
+    show_site_name: true,
+    interface_config: {
+      header_links: [{ label: 'E2E Docs', url: '/docs' }],
+      footer_links: [{ label: 'E2E Terms', url: '/terms' }, { label: 'E2E Plain Note' }],
+      copyright_text: '© E2E Brand Copyright',
+    },
+    theme_config: {
+      mode: 'light',
+      accent_color: '#123abc',
+      font_family: 'serif',
+      border_radius: '1rem',
+      content_width: 'wide',
+      density: 'compact',
+      motion: 'reduced',
+      custom_css: '.pf-e2e-brand-marker { color: rgb(12, 34, 56); }',
+    },
+    experience_config: {
+      home: {
+        eyebrow: { 'en-US': 'E2E Eyebrow', 'zh-CN': 'E2E 眉题' },
+        title: { 'en-US': 'E2E Home', 'zh-CN': 'E2E 首页' },
+        subtitle: { 'en-US': 'E2E Subtitle', 'zh-CN': 'E2E 副标题' },
+        announcement: { 'en-US': 'E2E Announcement', 'zh-CN': 'E2E 公告' },
+        announcement_url: '/announcement',
+        blocks: [{ title: 'E2E Block', body: 'E2E Block Body', link_label: 'Read', link_url: '/docs' }],
+      },
+    },
+  })
+  check(brandSettings.status === 200 && brandSettings.data.logo_url === `/i/${firstKey}.png`, 'Site branding and global theme settings persist through admin API', JSON.stringify(brandSettings))
+  await guest.goto(BASE + '/admin/site', { waitUntil: 'networkidle' })
+  check(await guest.locator('input[name="logo_url"]').inputValue() === `/i/${firstKey}.png`, 'Admin site form exposes the independent light logo field')
+  check(await guest.locator('input[name="logo_dark_url"]').inputValue() === `/i/${darkLogoKey}.png`, 'Admin site form exposes the independent dark logo field')
+  check(await guest.locator('input[name="header_links.0.label"]').inputValue() === 'E2E Docs', 'Admin site form exposes structured header links')
+  check(await guest.locator('input[name="footer_links.0.label"]').inputValue() === 'E2E Terms', 'Admin site form exposes structured footer links')
+  check(await guest.locator('input[name="home_title_en"]').inputValue() === 'E2E Home', 'Admin site form exposes localized home content')
+  const downloadPromise = guest.waitForEvent('download')
+  await guest.getByRole('button', { name: /导出预设|Export Preset/ }).click()
+  const presetDownload = await downloadPromise
+  const presetPath = await presetDownload.path()
+  const preset = JSON.parse(fs.readFileSync(presetPath, 'utf8'))
+  check(preset.format === 'picfast-brand-preset' && preset.version === 1 && !('app_url' in preset.settings) && !('skin' in preset.settings.theme_config), 'Brand preset downloads portable versioned JSON without domain or active skin')
+  check(preset.settings.experience_config.home.title['en-US'] === 'E2E Home' && preset.settings.theme_config.font_family === 'serif', 'Brand preset includes design tokens and experience configuration')
+  const importPath = path.join(tmpRoot, 'brand-import.json')
+  fs.writeFileSync(importPath, JSON.stringify(preset))
+  await guest.setInputFiles('input[type="file"][accept*="json"]', importPath)
+  await guest.waitForFunction(() => document.body.innerText.includes('已载入') || document.body.innerText.includes('Preset loaded'))
+  check(await guest.locator('input[name="copyright_text"]').inputValue() === '© E2E Brand Copyright', 'Brand preset import validates and fills the form without immediate save')
+  await guest.screenshot({ path: path.join(OUT, '00-admin-branding.png'), fullPage: true })
 
   // --- Phase 2: Admin Appearance UI ---
   const appearanceRes = await guest.goto(BASE + '/admin/appearance', { waitUntil: 'networkidle' })
@@ -304,6 +359,19 @@ async function main() {
   ])
   check(refreshResp.status() === 200, 'Registry refresh returns updated catalog')
   await guest.screenshot({ path: path.join(OUT, '00-admin-appearance.png'), fullPage: true })
+
+  // Exercise the registry above, then overlay the packages built from this commit so
+  // the matrix does not depend on the separate theme site being deployed first.
+  const localOfficial = []
+  for (const id of ['pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'bureau', 'mono']) {
+    const installed = await adminApi('POST', '/admin/skins/install-official', { id })
+    localOfficial.push(id + ':' + installed.status)
+  }
+  check(localOfficial.every((entry) => entry.endsWith(':200')), 'Current local official packages overlay registry versions before brand matrix', localOfficial.join(','))
+  await setActiveSkin('pop')
+  const popSettings = await adminApi('PUT', '/admin/skins/settings', { settings: { confetti: false, sticker_shadows: false } })
+  check(popSettings.status === 200 && popSettings.data.skin_settings.pop.confetti === false, 'Manifest-driven Pop settings persist through admin API', JSON.stringify(popSettings))
+  await setActiveSkin('default')
 
   // Upload third-party aurora zip through admin UI file input
   const [auroraResp] = await Promise.all([
@@ -388,6 +456,41 @@ async function main() {
     await guest.waitForTimeout(800)
     const homeText = await guest.evaluate(() => document.body.innerText.trim().length)
     check(homeText > 10, `[${s.id}] guest home rendered non-empty content (text len=${homeText})`)
+    const brandState = await guest.evaluate(() => {
+      const image = document.querySelector('header img')
+      const icon = document.querySelector('link[rel="icon"]')
+      const rootStyle = getComputedStyle(document.documentElement)
+      return {
+        title: document.title,
+        icon: icon ? icon.getAttribute('href') || '' : '',
+        logo: image ? image.getAttribute('src') || '' : '',
+        loaded: image ? image.complete && image.naturalWidth > 0 : false,
+        headerText: document.querySelector('header')?.textContent || '',
+        footerText: document.querySelector('footer')?.textContent || '',
+        customCSS: document.getElementById('picfast-site-theme')?.textContent || '',
+        accent: rootStyle.getPropertyValue('--pink').trim(),
+        contentWidth: rootStyle.getPropertyValue('--pf-content-max').trim(),
+        bodyClass: document.body.className,
+        bodyText: document.body.innerText,
+        skinSettings: window.__PF_BOOT__?.settings || {},
+      }
+    })
+    check(brandState.title === 'E2E Brand', `[${s.id}] document title follows site name`, brandState.title)
+    check(brandState.icon.includes(firstKey), `[${s.id}] favicon follows site branding`, brandState.icon)
+    check(brandState.logo.includes(firstKey) && brandState.loaded && brandState.headerText.toLowerCase().includes('e2e brand'), `[${s.id}] light logo and site name render in the header`, JSON.stringify(brandState))
+    check(brandState.headerText.includes('E2E Docs') && brandState.footerText.includes('E2E Terms') && brandState.footerText.includes('© E2E Brand Copyright'), `[${s.id}] structured navigation, footer links and copyright render`, JSON.stringify(brandState))
+    check(brandState.customCSS.includes('pf-e2e-brand-marker') && brandState.accent === '#123abc', `[${s.id}] global custom CSS and accent apply to the skin`, JSON.stringify(brandState))
+    check(brandState.contentWidth === '1680px', `[${s.id}] content-width token renders`, JSON.stringify(brandState))
+    if (s.id === 'default' || s.id === 'pop' || s.id === 'aurora') {
+      check((brandState.bodyText.includes('E2E Home') || brandState.bodyText.includes('E2E 首页')) && brandState.bodyText.includes('E2E Block') && (brandState.bodyText.includes('E2E Announcement') || brandState.bodyText.includes('E2E 公告')), `[${s.id}] localized home hero, announcement and blocks render`, JSON.stringify(brandState))
+    }
+    if (s.id === 'pop') {
+      check(brandState.skinSettings.confetti === false && brandState.skinSettings.sticker_shadows === false && brandState.bodyClass.includes('no-sticker-shadow'), '[pop] schema settings change runtime behavior', JSON.stringify(brandState))
+    }
+    await guest.evaluate(() => window.PicFastKit.setTheme('dark'))
+    await guest.waitForFunction((key) => document.querySelector('header img')?.getAttribute('src')?.includes(key), darkLogoKey, { timeout: 5000 })
+    check(true, `[${s.id}] dark logo follows the configured dark asset and theme change`)
+    await guest.evaluate(() => window.PicFastKit.setTheme('light'))
     const gw = attachPageWatch(guest, 'guest-' + s.id)
     await guest.waitForTimeout(300)
     await gw.assertClean(`[${s.id}] home`)
@@ -401,6 +504,7 @@ async function main() {
       const r = await guestHttp.get(BASE + p)
       const h = await r.text()
       check(r.status() === 200 && !r.headers()['x-picfast-skin'] && h.includes('id="root"'), `[${s.id}] ${p} never skinned (HTTP 200, official HTML)`)
+      check(h.includes('<title>E2E Brand</title>') && h.includes(`/i/${firstKey}.png`), `[${s.id}] ${p} official shell keeps branded title and favicon`)
     }
 
     // Member routes
@@ -429,6 +533,9 @@ async function main() {
       const len = await member.evaluate(() => document.body.innerText.trim().length)
       check(len > 0, `[${s.id}] ${route} page body non-empty`)
       if (s.id === 'muse' && route === 'gallery') {
+        await member.evaluate(() => localStorage.removeItem('theme'))
+        await member.reload()
+        await member.waitForFunction(() => Array.from(document.images).filter((image) => image.naturalWidth > 0).length >= 3, undefined, { timeout: 10000 })
         const isDarkClass = await member.evaluate(() => document.documentElement.classList.contains('dark'))
         check(isDarkClass, '[muse] defaults to dark night museum when user has no local theme override')
       }
@@ -605,7 +712,7 @@ async function main() {
   await adminPage.waitForTimeout(600)
   check(await adminPage.locator('#pf-preview-bar').isVisible(), 'Preview floating bar is visible')
   const previewState = await adminPage.evaluate(() => ({ preview: window.PicFastKit.boot.preview, skin: window.PicFastKit.boot.skin, title: document.title }))
-  check(previewState.preview === true && previewState.skin === 'aurora' && previewState.title.includes('Aurora Custom Skin'), 'Starter aurora JS booted with pf.boot.skin=aurora & preview=true', JSON.stringify(previewState))
+  check(previewState.preview === true && previewState.skin === 'aurora' && previewState.title.includes('E2E Brand'), 'Starter aurora JS booted with pf.boot.skin=aurora & preview=true', JSON.stringify(previewState))
   await adminPage.screenshot({ path: path.join(OUT, 'preview-aurora-home.png') })
 
   // Click real <a href="/gallery"> inside starter skin nav
@@ -1069,6 +1176,8 @@ async function main() {
       footer_text_1: '团队文档',
       footer_link_1: 'https://example.com/docs',
       footer_text_2: '纯文本版权行',
+      interface_config: {},
+      experience_config: {},
       show_powered_by: true,
     })
 

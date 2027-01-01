@@ -1,0 +1,5 @@
+ALTER TABLE site_settings
+    ADD COLUMN logo_url TEXT NOT NULL DEFAULT '',
+    ADD COLUMN logo_dark_url TEXT NOT NULL DEFAULT '',
+    ADD COLUMN logo_alt TEXT NOT NULL DEFAULT '',
+    ADD COLUMN show_site_name BOOLEAN NOT NULL DEFAULT TRUE;

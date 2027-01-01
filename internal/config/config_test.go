@@ -150,8 +150,13 @@ func TestLoadReadsSiteMetadataFromEnv(t *testing.T) {
 	t.Setenv("PICFAST_JWT_SECRET", "test-secret")
 	t.Setenv("PICFAST_APP_SITE_DESCRIPTION", "Private image hosting")
 	t.Setenv("PICFAST_APP_FAVICON_URL", "https://img.example.com/favicon.ico")
+	t.Setenv("PICFAST_APP_LOGO_URL", "https://img.example.com/logo.svg")
+	t.Setenv("PICFAST_APP_LOGO_DARK_URL", "https://img.example.com/logo-dark.svg")
+	t.Setenv("PICFAST_APP_LOGO_ALT", "Private library")
+	t.Setenv("PICFAST_APP_SHOW_SITE_NAME", "false")
 	t.Setenv("PICFAST_APP_ANALYTICS_PROVIDER", "umami")
 	t.Setenv("PICFAST_APP_ANALYTICS_CONFIG", `{"website_id":"site-1"}`)
+	t.Setenv("PICFAST_APP_INTERFACE_CONFIG", `{"header_links":[{"label":"Docs","url":"/docs"}]}`)
 
 	cfg, err := Load()
 	if err != nil {
@@ -163,11 +168,17 @@ func TestLoadReadsSiteMetadataFromEnv(t *testing.T) {
 	if cfg.App.FaviconURL != "https://img.example.com/favicon.ico" {
 		t.Fatalf("FaviconURL = %q", cfg.App.FaviconURL)
 	}
+	if cfg.App.LogoURL != "https://img.example.com/logo.svg" || cfg.App.LogoDarkURL != "https://img.example.com/logo-dark.svg" || cfg.App.LogoAlt != "Private library" || cfg.App.ShowSiteName {
+		t.Fatalf("brand config was not loaded: %+v", cfg.App)
+	}
 	if cfg.App.AnalyticsProvider != "umami" {
 		t.Fatalf("AnalyticsProvider = %q", cfg.App.AnalyticsProvider)
 	}
 	if string(cfg.App.AnalyticsConfig) != `{"website_id":"site-1"}` {
 		t.Fatalf("AnalyticsConfig = %s", cfg.App.AnalyticsConfig)
+	}
+	if string(cfg.App.InterfaceConfig) != `{"header_links":[{"label":"Docs","url":"/docs"}]}` {
+		t.Fatalf("InterfaceConfig = %s", cfg.App.InterfaceConfig)
 	}
 }
 
@@ -177,6 +188,7 @@ func TestRuntimeSnapshotsFollowSetterUpdates(t *testing.T) {
 
 	setter.SetAppName("PicFast Pro")
 	setter.SetBaseURL("https://img.example.com")
+	setter.SetBrand("light.svg", "dark.svg", "PicFast Pro", false)
 	setter.SetAllowGuestUpload(true)
 	setter.SetGuestCapacityBytes(2048)
 	setter.SetAllowUserImageProcessing(false)
@@ -188,6 +200,9 @@ func TestRuntimeSnapshotsFollowSetterUpdates(t *testing.T) {
 	}
 	if app.Name != "PicFast Pro" {
 		t.Fatalf("Name = %q", app.Name)
+	}
+	if app.LogoURL != "light.svg" || app.LogoDarkURL != "dark.svg" || app.LogoAlt != "PicFast Pro" || app.ShowSiteName {
+		t.Fatalf("brand setter did not update runtime snapshot: %+v", app)
 	}
 	if !app.AllowGuestUpload {
 		t.Fatalf("AllowGuestUpload = false")

@@ -285,6 +285,7 @@ func (s *SkinRuntime) ListSkins() []map[string]any {
 			"max_skin_api":        m.MaxSkinAPI,
 			"routes":              m.Routes,
 			"capabilities":        m.Capabilities,
+			"settings_schema":     m.Settings,
 			"builtin":             m.Builtin,
 			"compatible":          compatible,
 			"incompatible_reason": reason,
@@ -316,7 +317,7 @@ func (s *SkinRuntime) ListSkins() []map[string]any {
 	return out
 }
 
-func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string, preview bool) skin.Boot {
+func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, settingSchemas []skin.SettingSchema, routeType string, preview bool) skin.Boot {
 	server, app := s.cfg.RuntimeSnapshot()
 	theme := parseThemeConfigMap(app.ThemeConfig)
 	ambient, exists := theme["ambient_color"].(bool)
@@ -328,6 +329,8 @@ func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string
 		mode = "system"
 	}
 	accent, _ := theme["accent_color"].(string)
+	allSettings, _ := theme["skin_settings"].(map[string]any)
+	storedSettings, _ := allSettings[skinID].(map[string]any)
 
 	lang := "en-US"
 	if al := r.Header.Get("Accept-Language"); strings.HasPrefix(strings.ToLower(al), "zh") {
@@ -340,10 +343,29 @@ func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string
 		providers = append(providers, skin.OAuthProvider{ID: p["id"], DisplayName: p["display_name"]})
 	}
 
+	var interfaceConfig config.InterfaceConfig
+	_ = json.Unmarshal(app.InterfaceConfig, &interfaceConfig)
+	var experience config.ExperienceConfig
+	_ = json.Unmarshal(app.ExperienceConfig, &experience)
+	homeRaw, _ := json.Marshal(experience.Home)
+	var home map[string]any
+	_ = json.Unmarshal(homeRaw, &home)
+	toLinks := func(items []config.SiteLink) []skin.Link {
+		links := make([]skin.Link, 0, len(items))
+		for _, item := range items {
+			links = append(links, skin.Link{Label: item.Label, URL: item.URL})
+		}
+		return links
+	}
+
 	return skin.Boot{
 		AppName:                   app.Name,
 		SiteDescription:           app.SiteDescription,
 		FaviconURL:                app.FaviconURL,
+		LogoURL:                   app.LogoURL,
+		LogoDarkURL:               app.LogoDarkURL,
+		LogoAlt:                   app.LogoAlt,
+		ShowSiteName:              app.ShowSiteName,
 		AllowGuestUpload:          app.AllowGuestUpload,
 		GuestCapacityBytes:        app.GuestCapacityBytes,
 		GuestImageTTL:             app.GuestImageTTL.String(),
@@ -352,6 +374,9 @@ func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string
 		AllowOauthRegistration:    app.AllowOauthRegistration,
 		RequireEmailVerification:  app.RequireEmailVerification,
 		OAuthProviders:            providers,
+		HeaderLinks:               toLinks(interfaceConfig.HeaderLinks),
+		FooterLinks:               toLinks(interfaceConfig.FooterLinks),
+		CopyrightText:             interfaceConfig.CopyrightText,
 		FooterText1:               app.FooterText1,
 		FooterLink1:               app.FooterLink1,
 		FooterText2:               app.FooterText2,
@@ -370,6 +395,8 @@ func (s *SkinRuntime) buildBoot(r *http.Request, skinID string, routeType string
 		Locale:                    lang,
 		SetupRequired:             s.setupRequired(r),
 		Preview:                   preview,
+		Settings:                  skin.ResolveSettings(settingSchemas, storedSettings),
+		Home:                      home,
 	}
 }
 
@@ -493,6 +520,18 @@ func (s *SkinRuntime) ServeAsset(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, full)
 }
 
+func (s *SkinRuntime) publicBaseURL(r *http.Request) string {
+	server := s.cfg.ServerSnapshot()
+	if baseURL := strings.TrimRight(server.BaseURL, "/"); baseURL != "" {
+		return baseURL
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
 func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 	routeType := RouteTypeFromPath(r.URL.Path)
 	if routeType == "" {
@@ -554,23 +593,23 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-PicFast-Skin-Fallback", requestedID)
 	}
 
-	body := string(raw)
-	boot := s.buildBoot(r, m.ID, routeType, previewOK)
+	body := iconLinkTagRe.ReplaceAllString(string(raw), "")
+	boot := s.buildBoot(r, m.ID, m.Settings, routeType, previewOK)
 	boot.ExternalRoutes = externalRoutes
 	bootJSON, _ := json.Marshal(boot)
+	_, app := s.cfg.RuntimeSnapshot()
+	pageURL := s.publicBaseURL(r) + r.URL.Path
 
 	var head strings.Builder
+	head.WriteString(buildSiteMetadataTags(app, pageURL, routeType != "image"))
+	head.WriteString(buildFaviconTags(app))
 	fmt.Fprintf(&head, `<base href="/skins/%s/">`, html.EscapeString(m.ID))
 	head.WriteString(`<script>window.__PF_BOOT__=`)
 	head.Write(bootJSON)
 	head.WriteString(`;</script>`)
-	if m.ID == skin.DefaultSkinID {
-		_, app := s.cfg.RuntimeSnapshot()
-		head.WriteString(buildThemeHeadTags(app.ThemeConfig))
-	}
 	head.WriteString(`<script src="/_skin-kit/v1.js"></script>`)
 
-	title := ""
+	title := siteDisplayName(app)
 	if routeType == "image" && s.db != nil {
 		key := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/")
 		title = s.injectImageOG(w, &head, r, key)
@@ -582,6 +621,9 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 		body = body[:pos] + inject + body[pos:]
 	} else {
 		body = inject + body
+	}
+	if themeTags := buildThemeHeadTags(app.ThemeConfig); themeTags != "" {
+		body = strings.Replace(body, "</head>", themeTags+"</head>", 1)
 	}
 	if title != "" {
 		titleTag := "<title>" + html.EscapeString(title) + "</title>"
@@ -617,20 +659,9 @@ func injectPreviewBanner(body, previewID, resolvedID, currentPath string) string
 
 func (s *SkinRuntime) injectImageOG(w http.ResponseWriter, head *strings.Builder, r *http.Request, key string) string {
 	_, app := s.cfg.RuntimeSnapshot()
-	server := s.cfg.ServerSnapshot()
-	baseURL := strings.TrimRight(server.BaseURL, "/")
-	if baseURL == "" {
-		scheme := "http"
-		if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-			scheme = "https"
-		}
-		baseURL = scheme + "://" + r.Host
-	}
+	baseURL := s.publicBaseURL(r)
 
-	siteName := app.Name
-	if siteName == "" {
-		siteName = "PicFast"
-	}
+	siteName := siteDisplayName(app)
 
 	img, err := s.db.GetImageByKey(r.Context(), key)
 	if err != nil {
@@ -664,6 +695,7 @@ func (s *SkinRuntime) injectImageOG(w http.ResponseWriter, head *strings.Builder
 		desc = app.SiteDescription
 	}
 	fmt.Fprintf(head, `<meta property="og:site_name" content="%s">`, html.EscapeString(siteName))
+	fmt.Fprintf(head, `<meta property="og:url" content="%s">`, html.EscapeString(baseURL+r.URL.Path))
 	fmt.Fprintf(head, `<meta property="og:type" content="website">`)
 	fmt.Fprintf(head, `<meta property="og:title" content="%s">`, html.EscapeString(title))
 	fmt.Fprintf(head, `<meta property="og:description" content="%s">`, html.EscapeString(desc))

@@ -11,7 +11,7 @@ const ROUTES = ['home', 'gallery', 'upload', 'albums', 'tags', 'image']
 const CAPABILITIES = ['guest-upload', 'member-upload', 'library-write']
 const KNOWN_KEYS = new Set([
   'id', 'name', 'description', 'version', 'author', 'homepage',
-  'min_skin_api', 'max_skin_api', 'entry', 'routes', 'capabilities', 'preview',
+  'min_skin_api', 'max_skin_api', 'entry', 'routes', 'capabilities', 'preview', 'settings',
 ])
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 const ENTRY_RE = /^[^./][^/]*\.html$/
@@ -108,6 +108,7 @@ function validateManifestShape(m) {
   for (const c of m.capabilities) {
     if (!CAPABILITIES.includes(c)) throw new Error(`unknown capability ${JSON.stringify(c)}: allowed ${CAPABILITIES.join(', ')}`)
   }
+  if (m.settings !== undefined && !Array.isArray(m.settings)) throw new Error('settings must be an array')
   if (m.preview !== undefined && (typeof m.preview !== 'string' || !PREVIEW_RE.test(m.preview))) {
     throw new Error(`invalid preview ${JSON.stringify(m.preview)}: plain .jpg/.jpeg/.png/.webp/.svg filename`)
   }

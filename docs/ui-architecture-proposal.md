@@ -144,13 +144,16 @@ preview: preview.jpg     # 可选
 
 | 配置 | 去向 |
 |---|---|
-| 站名 `app_name`、`favicon_url`、站点描述、`footer_text_*`、`guest_upload_notice_*`、`show_login_link` | 通过 `pf.boot` 提供给皮肤，默认皮肤完整展示站名与 Logo |
+| 站名 `app_name`、`favicon_url`、独立亮/暗 `logo_url` / `logo_dark_url`、`logo_alt`、`show_site_name`、站点描述、结构化 `header_links` / `footer_links`、`copyright_text`、`footer_text_*`、`guest_upload_notice_*`、`show_login_link` | 通过 `pf.boot` 提供给皮肤；公共界面与默认皮肤统一品牌渲染，第三方皮肤使用 `pf.renderBrand()` / `pf.renderHeaderLinks()` / `pf.renderFooter()` 获得相同行为 |
 | 复制格式偏好 | 存在 localStorage `pf_copy_format`，由 `pf.link` / `pf.copy` 默认读取（用户本地偏好，不写库） |
 | 首页类型（开匿名上传则上传首页，否则跳登录） | 站点行为，默认 `home` 路由按 `allow_guest_upload` 决定 |
-| `custom_css` | 只注入官方界面（设置/后台/认证页）与默认皮肤；不注入第三方皮肤页面 |
-| `mode`（light/dark/system） | 修复后端白名单与前端只给登录用户生效的 bug；作为访客和未设置本地偏好用户的默认亮暗，服务端首屏内联防闪烁 |
-| `accent_color`（新增字段） | 通过 CSS 变量作用于官方设置/后台壳和默认皮肤 |
-| `ambient_color`（新增布尔字段，默认 true） | 默认皮肤 `home` 环境色开关 |
+| `custom_css` | 注入官方界面与全部皮肤，并在皮肤自身样式之后生效 |
+| `mode`（light/dark/system） | 作为未设置本地偏好用户的默认亮暗，服务端首屏内联防闪烁 |
+| `accent_color` | 通过通用及皮肤常用 CSS 变量作用于官方界面和全部皮肤 |
+| `ambient_color` | 默认皮肤 `home` 环境色开关 |
+| `font_family` / `border_radius` / `content_width` / `density` / `motion` | 全局设计令牌，未设置时继承皮肤 |
+| 皮肤 Manifest `settings` | 后台自动生成表单，按皮肤存入 `theme_config.skin_settings`，经 `pf.boot.settings` 提供 |
+| `experience_config.home` | 多语言首页 Hero、公告与内容块，经 `pf.content` / `pf.renderHomeContent` 使用 |
 
 ## 8. 决策点结论
 
@@ -159,10 +162,10 @@ preview: preview.jpg     # 可选
 | D1 登录后落点 | 图库 `/gallery` |
 | D2 URL 迁移 | `/console/*` 迁至新 URL，后端 302 跳转，同步修改 OAuth/登录/setup 内硬编码跳转 |
 | D3 登录/注册皮肤化 | v1 不做第三方 login/register 皮肤，登录认证页全部官方化 |
-| D4 自定义 CSS 作用域 | 只注官方界面与默认皮肤，不注第三方皮肤 |
+| D4 自定义 CSS 作用域 | 官方界面与全部皮肤统一注入，部署者最终覆盖 |
 | D5 环境色染色 | 默认开，`theme_config.ambient_color` 可关 |
 | D6 公开图库 | 缓做 |
-| D7 后端配合项 | 随实施补齐（不新增本方案非必需的外观字段，如圆角档位/背景图/双 Logo） |
+| D7 后端配合项 | 随实施补齐品牌、结构化导航、设计令牌、皮肤设置、首页内容与展示配置，保持版本化校验和旧配置回退 |
 | D8 第一款种子艺术皮肤 | B（染色）形态，作为纯 HTML/CSS/JS + kit 的独立官方皮肤包（`web/official-skins/tint`，按需安装、不预置），验证 kit 的上传/会话/接口/多语言能力而非纯前端取色 |
 
 ## 9. 实施分期

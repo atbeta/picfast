@@ -26,6 +26,8 @@ html.dark {
   color-scheme: dark;
 }
 
+body.no-sticker-shadow * { box-shadow: none !important; }
+
 * { box-sizing: border-box; }
 
 body {
@@ -87,7 +89,7 @@ button, input { font: inherit; }
 
 .pop-brand::before {
   content: "✦";
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   width: 32px;
@@ -136,12 +138,14 @@ button, input { font: inherit; }
 
 @media (max-width: 860px) {
   .pop-top { gap: 10px 12px; padding: 12px 16px; }
-  .pop-brand { font-size: 18px; }
+  .pop-brand { font-size: 18px; min-width: 0; }
+  .pop-brand .pf-kit-brand-logo { max-width: 48px !important; }
+  .pop-brand .pf-kit-brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pop-nav { order: 3; flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding-bottom: 4px; }
   .pop-nav a { white-space: nowrap; flex-shrink: 0; padding: 6px 11px; font-size: 12px; }
   .pop-tools { margin-left: auto; gap: 6px; align-items: center; }
   .tool-pill { min-width: 32px; height: 32px; padding: 0 9px; font-size: 12px; }
-  .acc-trigger { padding: 5px 11px; max-width: 128px; font-size: 12px; }
+  .pop-top .acc-trigger { padding: 5px 11px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 }
 
 .tool-pill {

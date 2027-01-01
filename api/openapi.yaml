@@ -1789,6 +1789,26 @@ paths:
         "200":
           description: OK
 
+  /admin/skins/settings:
+    put:
+      tags: [admin]
+      summary: Update active skin settings from its manifest schema
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: OK
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
   /admin/skins/active:
     put:
       tags: [admin]
@@ -2795,6 +2815,14 @@ components:
           type: string
         favicon_url:
           type: string
+        logo_url:
+          type: string
+        logo_dark_url:
+          type: string
+        logo_alt:
+          type: string
+        show_site_name:
+          type: boolean
         allow_guest_upload:
           type: boolean
         guest_capacity_bytes:
@@ -2847,6 +2875,12 @@ components:
         theme_config:
           type: object
           additionalProperties: true
+        interface_config:
+          type: object
+          additionalProperties: true
+        experience_config:
+          type: object
+          additionalProperties: true
 
     PublicConfigResponse:
       type: object
@@ -2857,6 +2891,14 @@ components:
           type: string
         favicon_url:
           type: string
+        logo_url:
+          type: string
+        logo_dark_url:
+          type: string
+        logo_alt:
+          type: string
+        show_site_name:
+          type: boolean
         allow_guest_upload:
           type: boolean
         guest_capacity_bytes:
@@ -2901,6 +2943,12 @@ components:
           type: object
           additionalProperties: true
         theme_config:
+          type: object
+          additionalProperties: true
+        interface_config:
+          type: object
+          additionalProperties: true
+        experience_config:
           type: object
           additionalProperties: true
         github_url:
@@ -2983,6 +3031,14 @@ components:
           type: string
         favicon_url:
           type: string
+        logo_url:
+          type: string
+        logo_dark_url:
+          type: string
+        logo_alt:
+          type: string
+        show_site_name:
+          type: boolean
         allow_guest_upload:
           type: boolean
         guest_capacity_bytes:
@@ -3030,6 +3086,12 @@ components:
           type: object
           additionalProperties: true
         theme_config:
+          type: object
+          additionalProperties: true
+        interface_config:
+          type: object
+          additionalProperties: true
+        experience_config:
           type: object
           additionalProperties: true
 

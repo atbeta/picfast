@@ -11,7 +11,7 @@ import (
 )
 
 const getSiteSettings = `-- name: GetSiteSettings :one
-SELECT id, app_name, app_url, allow_guest_upload, allow_registration, require_email_verification, user_initial_capacity, default_image_ttl, moderation_mode, created_at, updated_at, site_description, analytics_provider, analytics_config, favicon_url, guest_capacity_bytes, allow_user_image_processing, footer_text_1, footer_link_1, footer_text_2, footer_link_2, guest_image_ttl, theme_config, allow_oauth_registration, skip_image_processing, show_powered_by, guest_upload_notice_title, guest_upload_notice_subtitle, show_login_link FROM site_settings WHERE id = 1
+SELECT id, app_name, app_url, allow_guest_upload, allow_registration, require_email_verification, user_initial_capacity, default_image_ttl, moderation_mode, created_at, updated_at, site_description, analytics_provider, analytics_config, favicon_url, guest_capacity_bytes, allow_user_image_processing, footer_text_1, footer_link_1, footer_text_2, footer_link_2, guest_image_ttl, theme_config, allow_oauth_registration, skip_image_processing, show_powered_by, guest_upload_notice_title, guest_upload_notice_subtitle, show_login_link, logo_url, logo_dark_url, logo_alt, show_site_name, interface_config, experience_config FROM site_settings WHERE id = 1
 `
 
 func (q *Queries) GetSiteSettings(ctx context.Context) (SiteSetting, error) {
@@ -47,6 +47,12 @@ func (q *Queries) GetSiteSettings(ctx context.Context) (SiteSetting, error) {
 		&i.GuestUploadNoticeTitle,
 		&i.GuestUploadNoticeSubtitle,
 		&i.ShowLoginLink,
+		&i.LogoUrl,
+		&i.LogoDarkUrl,
+		&i.LogoAlt,
+		&i.ShowSiteName,
+		&i.InterfaceConfig,
+		&i.ExperienceConfig,
 	)
 	return i, err
 }
@@ -67,6 +73,10 @@ INSERT INTO site_settings (
     moderation_mode,
     site_description,
     favicon_url,
+    logo_url,
+    logo_dark_url,
+    logo_alt,
+    show_site_name,
     footer_text_1,
     footer_link_1,
     footer_text_2,
@@ -79,9 +89,11 @@ INSERT INTO site_settings (
     analytics_config,
     allow_user_image_processing,
     skip_image_processing,
-    theme_config
+    theme_config,
+    interface_config,
+    experience_config
 )
-VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
 ON CONFLICT (id) DO UPDATE SET
     app_name = EXCLUDED.app_name,
     app_url = EXCLUDED.app_url,
@@ -96,6 +108,10 @@ ON CONFLICT (id) DO UPDATE SET
     moderation_mode = EXCLUDED.moderation_mode,
     site_description = EXCLUDED.site_description,
     favicon_url = EXCLUDED.favicon_url,
+    logo_url = EXCLUDED.logo_url,
+    logo_dark_url = EXCLUDED.logo_dark_url,
+    logo_alt = EXCLUDED.logo_alt,
+    show_site_name = EXCLUDED.show_site_name,
     footer_text_1 = EXCLUDED.footer_text_1,
     footer_link_1 = EXCLUDED.footer_link_1,
     footer_text_2 = EXCLUDED.footer_text_2,
@@ -109,8 +125,10 @@ ON CONFLICT (id) DO UPDATE SET
     allow_user_image_processing = EXCLUDED.allow_user_image_processing,
     skip_image_processing = EXCLUDED.skip_image_processing,
     theme_config = EXCLUDED.theme_config,
+    interface_config = EXCLUDED.interface_config,
+    experience_config = EXCLUDED.experience_config,
     updated_at = NOW()
-RETURNING id, app_name, app_url, allow_guest_upload, allow_registration, require_email_verification, user_initial_capacity, default_image_ttl, moderation_mode, created_at, updated_at, site_description, analytics_provider, analytics_config, favicon_url, guest_capacity_bytes, allow_user_image_processing, footer_text_1, footer_link_1, footer_text_2, footer_link_2, guest_image_ttl, theme_config, allow_oauth_registration, skip_image_processing, show_powered_by, guest_upload_notice_title, guest_upload_notice_subtitle, show_login_link
+RETURNING id, app_name, app_url, allow_guest_upload, allow_registration, require_email_verification, user_initial_capacity, default_image_ttl, moderation_mode, created_at, updated_at, site_description, analytics_provider, analytics_config, favicon_url, guest_capacity_bytes, allow_user_image_processing, footer_text_1, footer_link_1, footer_text_2, footer_link_2, guest_image_ttl, theme_config, allow_oauth_registration, skip_image_processing, show_powered_by, guest_upload_notice_title, guest_upload_notice_subtitle, show_login_link, logo_url, logo_dark_url, logo_alt, show_site_name, interface_config, experience_config
 `
 
 type UpsertSiteSettingsParams struct {
@@ -127,6 +145,10 @@ type UpsertSiteSettingsParams struct {
 	ModerationMode            string          `json:"moderation_mode"`
 	SiteDescription           string          `json:"site_description"`
 	FaviconUrl                string          `json:"favicon_url"`
+	LogoUrl                   string          `json:"logo_url"`
+	LogoDarkUrl               string          `json:"logo_dark_url"`
+	LogoAlt                   string          `json:"logo_alt"`
+	ShowSiteName              bool            `json:"show_site_name"`
 	FooterText1               string          `json:"footer_text_1"`
 	FooterLink1               string          `json:"footer_link_1"`
 	FooterText2               string          `json:"footer_text_2"`
@@ -140,6 +162,8 @@ type UpsertSiteSettingsParams struct {
 	AllowUserImageProcessing  bool            `json:"allow_user_image_processing"`
 	SkipImageProcessing       bool            `json:"skip_image_processing"`
 	ThemeConfig               json.RawMessage `json:"theme_config"`
+	InterfaceConfig           json.RawMessage `json:"interface_config"`
+	ExperienceConfig          json.RawMessage `json:"experience_config"`
 }
 
 func (q *Queries) UpsertSiteSettings(ctx context.Context, arg UpsertSiteSettingsParams) (SiteSetting, error) {
@@ -157,6 +181,10 @@ func (q *Queries) UpsertSiteSettings(ctx context.Context, arg UpsertSiteSettings
 		arg.ModerationMode,
 		arg.SiteDescription,
 		arg.FaviconUrl,
+		arg.LogoUrl,
+		arg.LogoDarkUrl,
+		arg.LogoAlt,
+		arg.ShowSiteName,
 		arg.FooterText1,
 		arg.FooterLink1,
 		arg.FooterText2,
@@ -170,6 +198,8 @@ func (q *Queries) UpsertSiteSettings(ctx context.Context, arg UpsertSiteSettings
 		arg.AllowUserImageProcessing,
 		arg.SkipImageProcessing,
 		arg.ThemeConfig,
+		arg.InterfaceConfig,
+		arg.ExperienceConfig,
 	)
 	var i SiteSetting
 	err := row.Scan(
@@ -202,6 +232,12 @@ func (q *Queries) UpsertSiteSettings(ctx context.Context, arg UpsertSiteSettings
 		&i.GuestUploadNoticeTitle,
 		&i.GuestUploadNoticeSubtitle,
 		&i.ShowLoginLink,
+		&i.LogoUrl,
+		&i.LogoDarkUrl,
+		&i.LogoAlt,
+		&i.ShowSiteName,
+		&i.InterfaceConfig,
+		&i.ExperienceConfig,
 	)
 	return i, err
 }

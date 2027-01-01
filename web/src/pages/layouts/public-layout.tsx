@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 
 import { LanguageSwitcher } from '../../components/language-switcher'
+import { SiteBrand } from '../../components/site-brand'
 import { ThemeSwitcher } from '../../components/theme-switcher'
 import { useAuth } from '../../lib/auth-context'
 import { getSiteConfig } from '../../lib/site-config'
@@ -11,8 +12,7 @@ export function PublicLayout() {
   const { t } = useTranslation()
   const { isAuthenticated } = useAuth()
   const { data: config } = useQuery({ queryKey: ['site-config'], queryFn: getSiteConfig })
-  const appName = config?.app_name?.trim() || t('appName')
-  const logoSrc = config?.favicon_url?.trim() || '/favicon-default.svg'
+  const headerLinks = config?.interface_config?.header_links ?? []
 
   return (
     <div className="relative flex-1 flex flex-col overflow-hidden">
@@ -25,21 +25,30 @@ export function PublicLayout() {
       <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/60 pt-[env(safe-area-inset-top)] backdrop-blur-xl supports-[backdrop-filter]:bg-background/60">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link to="/" className="flex min-w-0 items-center gap-3 transition-opacity duration-150 hover:opacity-80">
-            <div className="pf-site-logo h-9 w-9 shrink-0 overflow-hidden rounded-xl shadow-sm">
-              <img
-                src={logoSrc}
-                alt="logo"
-                className="block size-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.src = '/favicon-default.svg'
-                }}
+            {config ? (
+              <SiteBrand
+                config={config}
+                imageClassName="h-9 w-auto max-w-40 shrink-0 object-contain"
+                nameClassName="truncate text-base font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground to-foreground/70 sm:text-xl dark:from-white dark:to-white/60"
               />
-            </div>
-            <span className="truncate text-base font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground to-foreground/70 sm:text-xl dark:from-white dark:to-white/60">
-              {appName}
-            </span>
+            ) : (
+              <span className="h-9 w-28 animate-pulse rounded-lg bg-muted/50" aria-hidden="true" />
+            )}
           </Link>
           <div className="flex items-center gap-2 sm:gap-4">
+            <nav className="hidden items-center gap-4 md:flex" aria-label={t('admin.headerLinks')}>
+              {headerLinks.map((link) => (
+                <a
+                  key={`${link.label}-${link.url}`}
+                  href={link.url}
+                  target={/^https?:\/\//.test(link.url) ? '_blank' : undefined}
+                  rel="noreferrer"
+                  className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {link.label}
+                </a>
+              ))}
+            </nav>
             <LanguageSwitcher />
             <ThemeSwitcher />
             <div className="h-4 w-px bg-border/50 hidden sm:block" />
@@ -68,7 +77,7 @@ export function PublicLayout() {
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12 md:py-20">
+      <main className="pf-public-content relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12 md:py-20">
         <Outlet />
       </main>
     </div>

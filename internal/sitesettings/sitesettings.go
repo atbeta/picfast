@@ -39,6 +39,10 @@ func Apply(cfg *config.Config, s sqlc.SiteSetting) error {
 		c.Server.BaseURL = s.AppUrl
 		c.App.SiteDescription = s.SiteDescription
 		c.App.FaviconURL = s.FaviconUrl
+		c.App.LogoURL = s.LogoUrl
+		c.App.LogoDarkURL = s.LogoDarkUrl
+		c.App.LogoAlt = s.LogoAlt
+		c.App.ShowSiteName = s.ShowSiteName
 		c.App.AllowGuestUpload = s.AllowGuestUpload
 		c.App.GuestCapacityBytes = s.GuestCapacityBytes
 		c.App.AllowRegistration = s.AllowRegistration
@@ -57,6 +61,8 @@ func Apply(cfg *config.Config, s sqlc.SiteSetting) error {
 		c.App.AnalyticsProvider = s.AnalyticsProvider
 		c.App.AnalyticsConfig = s.AnalyticsConfig
 		c.App.ThemeConfig = s.ThemeConfig
+		c.App.InterfaceConfig = s.InterfaceConfig
+		c.App.ExperienceConfig = s.ExperienceConfig
 		c.App.ShowPoweredBy = s.ShowPoweredBy
 		c.App.GuestUploadNoticeTitle = s.GuestUploadNoticeTitle
 		c.App.GuestUploadNoticeSubtitle = s.GuestUploadNoticeSubtitle

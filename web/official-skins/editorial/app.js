@@ -424,7 +424,7 @@
     var isDark = editorialIsDark();
     document.documentElement.classList.toggle('dark', isDark);
     try { document.documentElement.style.colorScheme = isDark ? 'dark' : 'light'; } catch (e) {}
-    document.getElementById('brand').textContent = ((pf.boot.app_name || 'PicFast')).toUpperCase();
+    pf.renderBrand(document.getElementById('brand'), { uppercase: true });
     document.getElementById('themeBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? (isDark ? '夜间' : '日间') : (isDark ? 'Night' : 'Day');
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
     var nav = document.getElementById('nav');
@@ -434,6 +434,7 @@
     nav.appendChild(h('a', { href: '/upload', text: t('navUpload'), class: state.route === 'upload' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/albums', text: t('navAlbums'), class: state.route === 'albums' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/tags', text: t('navTags'), class: state.route === 'tags' ? 'active' : '' }));
+    pf.renderHeaderLinks(nav);
     renderAccountMenu(state.user);
   }
 
