@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.31.0](https://github.com/atbeta/picfast/compare/v0.30.2...v0.31.0) (2027-01-01)
+
+
+### Features
+
+* **images:** move selected images between albums atomically ([cbb2775](https://github.com/atbeta/picfast/commit/cbb27751be0407d57d443f875c1501df1d70f862))
+* **images:** protect shared files during concurrent uploads ([4869538](https://github.com/atbeta/picfast/commit/4869538078bfc2a9765593fd55fb8c99f66ef55d))
+* **images:** retry unfinished file deletions after restarts ([d197ec8](https://github.com/atbeta/picfast/commit/d197ec8b235b29dbfe6dc83a23d71b37832fbd79))
+* **maintenance:** surface data inconsistencies and job backlogs ([b7a74ab](https://github.com/atbeta/picfast/commit/b7a74ab1fb1ecff6b18b255c42921aa3b6fde11e))
+* **site:** add portable branding and skin personalization ([868109a](https://github.com/atbeta/picfast/commit/868109afbf7fa6832fc13ac48097962f2d1b0c15))
+* **site:** add portable branding and skin personalization ([6547b5c](https://github.com/atbeta/picfast/commit/6547b5c18b518e94fb9b9b8ae1d45ffbd24c480a))
+* **skins:** keep gallery navigation consistent across skins ([1dbc92f](https://github.com/atbeta/picfast/commit/1dbc92f3bf2e7506e2958456feb15c12ce1afc77))
+
+
+### Bug Fixes
+
+* **albums:** keep counts accurate during concurrent image moves ([9edb0f2](https://github.com/atbeta/picfast/commit/9edb0f2b8656b08d736b03c7cae2a1ca1b6035bc))
+* **events:** prevent lost upload and moderation notifications ([1bfcb0b](https://github.com/atbeta/picfast/commit/1bfcb0bb725a547f31a58d361530ee91b1f15046))
+* **images:** preserve shared files and counts on deletion retries ([2fb4fc0](https://github.com/atbeta/picfast/commit/2fb4fc03820f18ade83ee744206a0495b819a848))
+* **images:** surface storage cleanup and rollback errors ([99841a7](https://github.com/atbeta/picfast/commit/99841a74bdabf6b25ca37927d837c835a4dbaeb9))
+* **integrations:** PicList 配置改用注册名 web-uploader（[#162](https://github.com/atbeta/picfast/issues/162)） ([66be34e](https://github.com/atbeta/picfast/commit/66be34e65315a99bdd384fef62ef03c34d705f2d))
+* **jobs:** keep expired image cleanup moving past failed rows ([cbd7494](https://github.com/atbeta/picfast/commit/cbd7494b791c211be5eb4fe5e6cbfab49041b891))
+* **migrations:** keep skin switching available after rollback ([e4c9ff7](https://github.com/atbeta/picfast/commit/e4c9ff7bf4dec34387f972bac8adbf0eb6d8f23d))
+* **skins:** keep personalized skins usable on older Kit v1 servers ([bbb5e9b](https://github.com/atbeta/picfast/commit/bbb5e9b4cfc3c8b42560fb26c52ab0fe06e1716d))
+* **skins:** keep Pop account tools on the first mobile row ([c1c7da6](https://github.com/atbeta/picfast/commit/c1c7da6e5d2a53085cb141a67648018c07900bb6))
+* **skins:** make every gallery page reachable in official skins ([8349685](https://github.com/atbeta/picfast/commit/834968525c3fc71acabb713025df7789351aeb5c))
+* **skins:** preserve branded layout and contrast ([11a9085](https://github.com/atbeta/picfast/commit/11a9085f4e5bad62dae8c0c85c2214a9d73edb42))
+* **webhooks:** retry incomplete event dispatches without duplicates ([ca72c0f](https://github.com/atbeta/picfast/commit/ca72c0f8744bb59ea32caba4abb6dac96a7f84a9))
+
+
+### Performance Improvements
+
+* **images:** reduce memory use when serving original images ([b460068](https://github.com/atbeta/picfast/commit/b4600689fe62637fbf3d1446248df792ddf361fd))
+
 ## [0.30.2](https://github.com/atbeta/picfast/compare/v0.30.1...v0.30.2) (2026-12-31)
 
 
