@@ -17,6 +17,10 @@ INSERT INTO site_settings (
     moderation_mode,
     site_description,
     favicon_url,
+    logo_url,
+    logo_dark_url,
+    logo_alt,
+    show_site_name,
     footer_text_1,
     footer_link_1,
     footer_text_2,
@@ -29,9 +33,11 @@ INSERT INTO site_settings (
     analytics_config,
     allow_user_image_processing,
     skip_image_processing,
-    theme_config
+    theme_config,
+    interface_config,
+    experience_config
 )
-VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
 ON CONFLICT (id) DO UPDATE SET
     app_name = EXCLUDED.app_name,
     app_url = EXCLUDED.app_url,
@@ -46,6 +52,10 @@ ON CONFLICT (id) DO UPDATE SET
     moderation_mode = EXCLUDED.moderation_mode,
     site_description = EXCLUDED.site_description,
     favicon_url = EXCLUDED.favicon_url,
+    logo_url = EXCLUDED.logo_url,
+    logo_dark_url = EXCLUDED.logo_dark_url,
+    logo_alt = EXCLUDED.logo_alt,
+    show_site_name = EXCLUDED.show_site_name,
     footer_text_1 = EXCLUDED.footer_text_1,
     footer_link_1 = EXCLUDED.footer_link_1,
     footer_text_2 = EXCLUDED.footer_text_2,
@@ -59,5 +69,7 @@ ON CONFLICT (id) DO UPDATE SET
     allow_user_image_processing = EXCLUDED.allow_user_image_processing,
     skip_image_processing = EXCLUDED.skip_image_processing,
     theme_config = EXCLUDED.theme_config,
+    interface_config = EXCLUDED.interface_config,
+    experience_config = EXCLUDED.experience_config,
     updated_at = NOW()
 RETURNING *;

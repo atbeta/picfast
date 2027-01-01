@@ -13,10 +13,15 @@ export function SiteFooter({ config }: { config: SiteConfig }) {
 
   const githubURL = version?.github_url || GITHUB_URL
 
-  const footerItems = [
-    { text: config.footer_text_1, link: config.footer_link_1 },
-    { text: config.footer_text_2, link: config.footer_link_2 },
-  ].filter(item => item.text && item.text.trim() !== '')
+  const structuredItems = config.interface_config?.footer_links ?? []
+  const footerItems = (structuredItems.length > 0
+    ? structuredItems
+    : [
+        { label: config.footer_text_1, url: config.footer_link_1 },
+        { label: config.footer_text_2, url: config.footer_link_2 },
+      ]
+  ).filter(item => item.label && item.label.trim() !== '')
+  const copyright = config.interface_config?.copyright_text?.trim()
 
   return (
     <footer className="relative z-10 mx-auto w-full max-w-[1360px] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] text-xs text-muted-foreground md:px-6">
@@ -24,22 +29,23 @@ export function SiteFooter({ config }: { config: SiteConfig }) {
         {footerItems.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-3">
             {footerItems.map((item, index) =>
-              item.link && item.link.trim() !== '' ? (
+              item.url && item.url.trim() !== '' ? (
                 <a
-                  key={index}
-                  href={item.link}
-                  target="_blank"
+                  key={`${item.label}-${index}`}
+                  href={item.url}
+                  target={/^https?:\/\//.test(item.url) ? '_blank' : undefined}
                   rel="noreferrer"
                   className="transition-colors hover:text-foreground"
                 >
-                  {item.text}
+                  {item.label}
                 </a>
               ) : (
-                <span key={index}>{item.text}</span>
+                <span key={`${item.label}-${index}`}>{item.label}</span>
               ),
             )}
           </div>
         )}
+        {copyright ? <span className="text-center">{copyright}</span> : null}
         {config.show_powered_by && (
           <span className="whitespace-nowrap text-center">
             Powered by{' '}

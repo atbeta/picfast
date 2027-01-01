@@ -282,7 +282,7 @@ button, input { font: inherit; }
 .btn-pixel:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--line); }
 
 .btn-pixel.secondary { background: var(--card); color: var(--ink); }
-.btn-pixel.pink { background: var(--pink); color: #000; }
+.btn-pixel.pink { background: var(--pink); color: var(--accent-ink, #000); }
 .btn-pixel.mint { background: var(--mint); }
 .btn-pixel.danger { background: #ffd1d1; color: #8a1420; }
 

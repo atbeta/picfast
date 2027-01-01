@@ -7,6 +7,14 @@ export interface KitBoot {
   site_description?: string
   /** Favicon URL (may be empty) */
   favicon_url?: string
+  /** Primary site logo URL; falls back to favicon_url */
+  logo_url?: string
+  /** Optional logo URL for dark mode; falls back to logo_url */
+  logo_dark_url?: string
+  /** Logo alternative text; falls back to app_name */
+  logo_alt?: string
+  /** Whether brand rendering includes the textual site name */
+  show_site_name?: boolean
   /** Whether anonymous visitors are allowed to upload */
   allow_guest_upload?: boolean
   /** Max bytes per guest upload */
@@ -23,6 +31,12 @@ export interface KitBoot {
   require_email_verification?: boolean
   /** Enabled OAuth providers [{id, display_name}] */
   oauth_providers?: Array<{ id: string; display_name: string }>
+  /** Custom public header links [{label, url}] */
+  header_links?: Array<{ label: string; url: string }>
+  /** Structured footer links [{label, url}]; legacy footer fields are the fallback */
+  footer_links?: Array<{ label: string; url: string }>
+  /** Optional copyright notice shown in the footer */
+  copyright_text?: string
   /** Footer link 1 text */
   footer_text_1?: string
   /** Footer link 1 URL */
@@ -61,4 +75,8 @@ export interface KitBoot {
   setup_required?: boolean
   /** True when this page is rendered via an admin preview override rather than the active skin */
   preview?: boolean
+  /** Resolved skin-specific settings with schema defaults applied */
+  settings?: Record<string, unknown>
+  /** Localized home hero, announcement and content blocks */
+  home?: Record<string, unknown>
 }

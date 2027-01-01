@@ -416,10 +416,11 @@
   }
 
   function updateChrome() {
-    document.getElementById('brand').textContent = (pf.boot.app_name || 'PicFast');
+    pf.renderBrand(document.getElementById('brand'));
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
     document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? '☀' : '☾';
     buildNav();
+    pf.renderHeaderLinks(document.getElementById('nav'));
   }
 
   document.getElementById('langBtn').addEventListener('click', function () {

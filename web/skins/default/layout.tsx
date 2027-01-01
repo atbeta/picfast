@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Sun, Moon, ChevronDown, UploadCloud, RotateCw, X, Check, Copy } from 'lucide-react'
 
+import { resolveBrand } from '../../src/lib/brand'
 import { getKit, type KitBoot } from './kit-types'
 import { useSkinSession, useUploadQueueOptional } from './skin-context'
 
@@ -67,8 +68,8 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
     return () => document.removeEventListener('paste', handlePaste)
   }, [handlePaste])
 
-  const appName = boot.app_name?.trim() || 'PicFast'
-  const logoSrc = boot.favicon_url?.trim() || '/favicon-default.svg'
+  const brand = resolveBrand(boot, resolvedTheme)
+  const headerLinks = boot.header_links ?? []
   const canDropUpload = !!user && !!queue
 
   const ambientStyle = ambientHue
@@ -115,18 +116,19 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
           <div className="flex min-w-0 items-center gap-7">
             <Link to="/gallery" className="flex min-w-0 items-center gap-2.5">
               <img
-                src={logoSrc}
-                alt=""
-                className="size-7 shrink-0 rounded-lg object-cover ring-1 ring-border/50"
-                onError={(e) => {
-                  e.currentTarget.src = '/favicon-default.svg'
+                src={brand.logo}
+                alt={brand.alt}
+                className="h-7 w-auto max-w-40 shrink-0 object-contain"
+                onError={(event) => {
+                  if (event.currentTarget.src.endsWith('/favicon-default.svg')) return
+                  event.currentTarget.src = '/favicon-default.svg'
                 }}
               />
-              <span className="truncate text-[15px] font-semibold tracking-tight">{appName}</span>
+              {brand.showName ? <span className="truncate text-[15px] font-semibold tracking-tight">{brand.name}</span> : null}
             </Link>
-            {user && (
+            {(user || headerLinks.length > 0) && (
               <nav className="hidden items-center gap-1 sm:flex">
-                {navItems.map((item) => {
+                {user && navItems.map((item) => {
                   const active = location.pathname === item.to || (item.to === '/gallery' && location.pathname.startsWith('/images/'))
                   return (
                     <Link
@@ -140,6 +142,17 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
                     </Link>
                   )
                 })}
+                {headerLinks.map((link) => (
+                  <a
+                    key={`${link.label}-${link.url}`}
+                    href={link.url}
+                    target={/^https?:\/\//.test(link.url) ? '_blank' : undefined}
+                    rel="noreferrer"
+                    className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+                  >
+                    {link.label}
+                  </a>
+                ))}
               </nav>
             )}
           </div>
@@ -219,9 +232,9 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
           </div>
         </div>
 
-        {user && (
+        {(user || headerLinks.length > 0) && (
           <nav className="flex items-center gap-1 overflow-x-auto border-t border-border/25 px-4 py-2 sm:hidden">
-            {navItems.map((item) => {
+            {user && navItems.map((item) => {
               const active = location.pathname === item.to
               return (
                 <Link
@@ -235,6 +248,17 @@ export function SkinShell({ children, ambientHue }: { children: ReactNode; ambie
                 </Link>
               )
             })}
+            {headerLinks.map((link) => (
+              <a
+                key={`${link.label}-${link.url}`}
+                href={link.url}
+                target={/^https?:\/\//.test(link.url) ? '_blank' : undefined}
+                rel="noreferrer"
+                className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                {link.label}
+              </a>
+            ))}
           </nav>
         )}
       </header>

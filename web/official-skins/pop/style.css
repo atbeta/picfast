@@ -26,6 +26,8 @@ html.dark {
   color-scheme: dark;
 }
 
+body.no-sticker-shadow * { box-shadow: none !important; }
+
 * { box-sizing: border-box; }
 
 body {

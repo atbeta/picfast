@@ -54,6 +54,10 @@ app:
   web_base_url: ""            # optional: frontend URL used by email links; defaults to server.base_url when empty
   site_description: "Modern self-hosted image hosting."
   favicon_url: ""              # custom site icon URL; empty uses bundled favicon
+  logo_url: ""                 # primary brand logo; empty falls back to favicon
+  logo_dark_url: ""            # optional dark-mode logo; empty falls back to logo_url
+  logo_alt: ""                 # logo alternative text; empty uses app name
+  show_site_name: true         # show the text site name beside the logo
   allow_guest_upload: false
   allow_registration: true
   require_email_verification: true  # only takes effect when mail.* is configured and reachable
@@ -76,6 +80,8 @@ app:
   analytics_provider: ""       # plausible | umami | ga4 | baidu | custom
   analytics_config: "{}"       # provider-specific JSON; configurable in admin console
   theme_config: "{}"           # theme preset/tokens/custom CSS JSON; configurable in admin console
+  interface_config: "{}"        # header_links/footer_links/copyright_text JSON; configurable in admin console
+  experience_config: "{}"       # localized home content JSON
 
 jobs:
   embedded: true              # false disables in-process scheduling; trigger POST /internal/jobs/run or `picfast jobs run` externally

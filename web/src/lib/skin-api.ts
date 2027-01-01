@@ -1,5 +1,23 @@
 import api, { type ApiResponse } from './api'
 
+export interface SkinSettingOption {
+  value: string
+  label: string
+}
+
+export interface SkinSettingSchema {
+  key: string
+  label: string
+  description?: string
+  type: 'text' | 'textarea' | 'boolean' | 'color' | 'select' | 'number'
+  default?: unknown
+  options?: SkinSettingOption[]
+  required?: boolean
+  placeholder?: string
+  min?: number
+  max?: number
+}
+
 export interface SkinInfo {
   id: string
   name: string
@@ -11,6 +29,7 @@ export interface SkinInfo {
   max_skin_api: number
   routes: string[]
   capabilities?: string[]
+  settings_schema?: SkinSettingSchema[]
   builtin: boolean
   compatible: boolean
   incompatible_reason?: string
@@ -80,6 +99,7 @@ export interface SkinListResponse {
   official: OfficialSkinPackage[]
   registry?: RegistryPayload
   active_skin: string
+  skin_settings: Record<string, Record<string, unknown>>
   skin_api: number
 }
 
@@ -90,6 +110,11 @@ export async function listSkins(): Promise<SkinListResponse> {
 
 export async function activateSkin(skin: string): Promise<SkinListResponse> {
   const res = await api.put<ApiResponse<SkinListResponse>>('/admin/skins/active', { skin })
+  return res.data.data
+}
+
+export async function updateSkinSettings(settings: Record<string, unknown>): Promise<SkinListResponse> {
+  const res = await api.put<ApiResponse<SkinListResponse>>('/admin/skins/settings', { settings })
   return res.data.data
 }
 

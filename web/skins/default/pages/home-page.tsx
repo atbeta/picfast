@@ -33,6 +33,7 @@ export function HomePage() {
   const boot = kit.boot
   const { user, loading } = useSkinSession()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const homeContentRef = useRef<HTMLDivElement>(null)
   const seq = useRef(0)
 
   const [items, setItems] = useState<GuestItem[]>([])
@@ -45,6 +46,12 @@ export function HomePage() {
   const [oversize, setOversize] = useState<{ file: File; limit: number } | null>(null)
 
   const hasUncopied = items.some((it) => it.status === 'done' && !copiedIds.has(it.localId))
+
+  useEffect(() => {
+    const render = () => kit.renderHomeContent(homeContentRef.current, { showHero: false })
+    render()
+    return kit.onLocaleChange(render)
+  }, [kit, loading])
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -166,6 +173,9 @@ export function HomePage() {
   }
 
   const doneItems = items.filter((it) => it.status === 'done' && it.result)
+  const homeEyebrow = kit.content('eyebrow')
+  const homeTitle = kit.content('title')
+  const homeSubtitle = kit.content('subtitle')
   const isSingle = items.length === 1
   const onlyItem = items[0]
 
@@ -187,8 +197,9 @@ export function HomePage() {
         {items.length === 0 && (
           <>
             <div className="mb-10 text-center">
-              <h1 className="pf-serif-display text-3xl font-semibold tracking-tight sm:text-5xl">{t('skin.guestHeroTitle')}</h1>
-              <p className="mt-3 text-sm text-muted-foreground sm:text-base">{boot.site_description?.trim() || t('skin.guestHeroSubtitle')}</p>
+              {homeEyebrow ? <p className="mb-2 text-xs font-medium uppercase tracking-widest text-primary">{homeEyebrow}</p> : null}
+              <h1 className="pf-serif-display text-3xl font-semibold tracking-tight sm:text-5xl">{homeTitle || t('skin.guestHeroTitle')}</h1>
+              <p className="mt-3 text-sm text-muted-foreground sm:text-base">{homeSubtitle || boot.site_description?.trim() || t('skin.guestHeroSubtitle')}</p>
               {(boot.guest_upload_notice_title || boot.guest_upload_notice_subtitle) && (
                 <div className="mt-4 text-xs text-muted-foreground/80">
                   {boot.guest_upload_notice_title && <span className="font-medium text-foreground/80">{boot.guest_upload_notice_title} · </span>}
@@ -343,6 +354,7 @@ export function HomePage() {
           </div>
         )}
       </div>
+      <div ref={homeContentRef} className="mx-auto max-w-4xl pb-8" />
     </SkinShell>
   )
 }

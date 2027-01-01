@@ -133,6 +133,19 @@ export interface PicFastKit {
   link: (image: unknown, format?: string) => string
   copy: (image: unknown, format?: string) => Promise<void>
   copyText: (text: string) => Promise<void>
+  content: (key: string) => string
+  renderHomeContent: (container: HTMLElement | null, options?: { showHero?: boolean }) => HTMLElement | null
+  renderBrand: (container: HTMLElement | null, options?: {
+    showLogo?: boolean
+    showName?: boolean
+    uppercase?: boolean
+    gap?: string
+    logoHeight?: string
+    maxLogoWidth?: string
+    imageClass?: string
+    nameClass?: string
+  }) => HTMLElement | null
+  renderHeaderLinks: (container: HTMLElement | null, options?: { linkClass?: string }) => HTMLElement | null
   renderFooter: (container: HTMLElement | null, options?: { showDescription?: boolean }) => HTMLElement | null
   cachedSession: () => SkinUser | null | undefined
   localURL: (url: string) => string

@@ -94,11 +94,48 @@ type OAuthProviderConfig struct {
 	Enabled      bool     `mapstructure:"enabled"`
 }
 
+type SiteLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+type InterfaceConfig struct {
+	HeaderLinks   []SiteLink `json:"header_links"`
+	FooterLinks   []SiteLink `json:"footer_links"`
+	CopyrightText string     `json:"copyright_text"`
+}
+
+type LocalizedText map[string]string
+
+type HomeBlock struct {
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	LinkLabel string `json:"link_label"`
+	LinkURL   string `json:"link_url"`
+}
+
+type HomeContent struct {
+	Eyebrow         LocalizedText `json:"eyebrow"`
+	Title           LocalizedText `json:"title"`
+	Subtitle        LocalizedText `json:"subtitle"`
+	Announcement    LocalizedText `json:"announcement"`
+	AnnouncementURL string        `json:"announcement_url"`
+	Blocks          []HomeBlock   `json:"blocks"`
+}
+
+type ExperienceConfig struct {
+	Home HomeContent `json:"home"`
+}
+
 type AppConfig struct {
 	Name                      string          `mapstructure:"name"`
 	WebBaseURL                string          `mapstructure:"web_base_url"`
 	SiteDescription           string          `mapstructure:"site_description"`
 	FaviconURL                string          `mapstructure:"favicon_url"`
+	LogoURL                   string          `mapstructure:"logo_url"`
+	LogoDarkURL               string          `mapstructure:"logo_dark_url"`
+	LogoAlt                   string          `mapstructure:"logo_alt"`
+	ShowSiteName              bool            `mapstructure:"show_site_name"`
 	AllowGuestUpload          bool            `mapstructure:"allow_guest_upload"`
 	GuestCapacityBytes        int64           `mapstructure:"guest_capacity_bytes"`
 	AllowRegistration         bool            `mapstructure:"allow_registration"`
@@ -128,6 +165,8 @@ type AppConfig struct {
 	AnalyticsProvider         string          `mapstructure:"analytics_provider"`
 	AnalyticsConfig           json.RawMessage `mapstructure:"analytics_config"`
 	ThemeConfig               json.RawMessage `mapstructure:"theme_config"`
+	InterfaceConfig           json.RawMessage `mapstructure:"interface_config"`
+	ExperienceConfig          json.RawMessage `mapstructure:"experience_config"`
 	InstanceID                string          `mapstructure:"instance_id"`
 }
 
@@ -170,6 +209,15 @@ func (s *Setter) SetFaviconURL(url string) {
 	s.cfg.mu.Lock()
 	defer s.cfg.mu.Unlock()
 	s.cfg.App.FaviconURL = strings.TrimSpace(url)
+}
+
+func (s *Setter) SetBrand(logoURL, logoDarkURL, logoAlt string, showSiteName bool) {
+	s.cfg.mu.Lock()
+	defer s.cfg.mu.Unlock()
+	s.cfg.App.LogoURL = strings.TrimSpace(logoURL)
+	s.cfg.App.LogoDarkURL = strings.TrimSpace(logoDarkURL)
+	s.cfg.App.LogoAlt = strings.TrimSpace(logoAlt)
+	s.cfg.App.ShowSiteName = showSiteName
 }
 
 func (s *Setter) SetBaseURL(url string) {
@@ -283,6 +331,18 @@ func (s *Setter) SetThemeConfig(cfg json.RawMessage) {
 	s.cfg.mu.Lock()
 	defer s.cfg.mu.Unlock()
 	s.cfg.App.ThemeConfig = cfg
+}
+
+func (s *Setter) SetInterfaceConfig(cfg json.RawMessage) {
+	s.cfg.mu.Lock()
+	defer s.cfg.mu.Unlock()
+	s.cfg.App.InterfaceConfig = cfg
+}
+
+func (s *Setter) SetExperienceConfig(cfg json.RawMessage) {
+	s.cfg.mu.Lock()
+	defer s.cfg.mu.Unlock()
+	s.cfg.App.ExperienceConfig = cfg
 }
 
 // Update runs fn while holding the config write lock. fn must not call
@@ -435,6 +495,22 @@ func Load() (*Config, error) {
 			cfg.App.ThemeConfig = json.RawMessage(raw)
 		}
 	}
+	if v.IsSet("app.interface_config") {
+		if raw := strings.TrimSpace(v.GetString("app.interface_config")); raw != "" {
+			cfg.App.InterfaceConfig = json.RawMessage(raw)
+		}
+	}
+	if v.IsSet("app.experience_config") {
+		if raw := strings.TrimSpace(v.GetString("app.experience_config")); raw != "" {
+			cfg.App.ExperienceConfig = json.RawMessage(raw)
+		}
+	}
+	if len(cfg.App.ExperienceConfig) == 0 {
+		cfg.App.ExperienceConfig = json.RawMessage(`{}`)
+	}
+	if len(cfg.App.InterfaceConfig) == 0 {
+		cfg.App.InterfaceConfig = json.RawMessage(`{}`)
+	}
 	if len(cfg.App.ThemeConfig) == 0 {
 		cfg.App.ThemeConfig = json.RawMessage(`{}`)
 	}
@@ -481,6 +557,10 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("app.web_base_url", "")
 	v.SetDefault("app.site_description", "Modern self-hosted image hosting.")
 	v.SetDefault("app.favicon_url", "")
+	v.SetDefault("app.logo_url", "")
+	v.SetDefault("app.logo_dark_url", "")
+	v.SetDefault("app.logo_alt", "")
+	v.SetDefault("app.show_site_name", true)
 	v.SetDefault("app.allow_guest_upload", false)
 	v.SetDefault("app.guest_capacity_bytes", int64(10737418240))
 	v.SetDefault("app.allow_registration", false)

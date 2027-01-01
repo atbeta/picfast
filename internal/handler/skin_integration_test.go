@@ -139,9 +139,33 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 
 	// Set custom_css + dark mode first; skin switching must preserve them.
 	saveTheme := env.authReq(t, http.MethodPut, "/api/v1/admin/settings", map[string]any{
+		"app_name":         "Brand Site",
+		"site_description": "A fully branded image library.",
+		"favicon_url":      "https://cdn.example.com/favicon.svg",
+		"logo_url":         "https://cdn.example.com/logo.svg",
+		"logo_dark_url":    "https://cdn.example.com/logo-dark.svg",
+		"logo_alt":         "Brand Site logo",
+		"show_site_name":   false,
+		"interface_config": map[string]any{
+			"header_links":   []map[string]any{{"label": "Docs", "url": "/docs"}},
+			"footer_links":   []map[string]any{{"label": "Terms", "url": "/terms"}},
+			"copyright_text": "© Brand Site",
+		},
+		"experience_config": map[string]any{
+			"home": map[string]any{
+				"title":  map[string]string{"en-US": "Welcome Home"},
+				"blocks": []map[string]any{{"title": "Block", "body": "Body"}},
+			},
+		},
 		"theme_config": map[string]any{
-			"custom_css": ".pf-marker { color: rgb(1, 2, 3); }",
-			"mode":       "dark",
+			"custom_css":    ".pf-marker { color: rgb(1, 2, 3); }",
+			"mode":          "dark",
+			"accent_color":  "#112233",
+			"font_family":   "serif",
+			"border_radius": "1rem",
+			"content_width": "wide",
+			"density":       "compact",
+			"motion":        "reduced",
 		},
 	}, admin.ID, domain.RoleAdmin, group.ID)
 	if rec := doReq(env.Router, saveTheme); rec.Code != http.StatusOK {
@@ -166,7 +190,7 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 	// Non-skinned official routes always serve official SPA index.
 	for _, p := range []string{"/login", "/register", "/settings/account", "/admin", "/reset-password", "/verify-email", "/setup"} {
 		r := doReq(env.Router, newJSONReq(t, http.MethodGet, p, nil))
-		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `id="root"`) || strings.Contains(r.Body.String(), "skin-root") {
+		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `id="root"`) || strings.Contains(r.Body.String(), `id="skin-root"`) {
 			t.Fatalf("official path %s not served by official SPA: code=%d body=%s", p, r.Code, r.Body.String())
 		}
 		if r.Header().Get("X-PicFast-Skin") != "" {
@@ -197,7 +221,7 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 
 	// Install a third-party skin implementing only `home`.
 	zipBuf := buildSkinZip(t, map[string]string{
-		"skin.yaml":  "id: stained\nname: Stained\nmin_skin_api: 1\nroutes: [home]\n",
+		"skin.yaml":  "id: stained\nname: Stained\nmin_skin_api: 1\nroutes: [home]\nsettings:\n  - {key: tagline, label: Tagline, type: text, default: Hello}\n  - {key: compact, label: Compact, type: boolean, default: false}\n",
 		"index.html": `<!doctype html><html><head></head><body><div id="skin-root">stained-skin-marker</div></body></html>`,
 		"style.css":  "body { background: #123456; }",
 	})
@@ -211,11 +235,44 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 		t.Fatalf("activate skin failed: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Home served by third-party skin; custom_css must NOT be injected into it.
+	settingsReq := env.authReq(t, http.MethodPut, "/api/v1/admin/skins/settings", map[string]any{"settings": map[string]any{"tagline": "Custom", "compact": true}}, admin.ID, domain.RoleAdmin, group.ID)
+	if rec := doReq(env.Router, settingsReq); rec.Code != http.StatusOK {
+		t.Fatalf("save skin settings failed: %d %s", rec.Code, rec.Body.String())
+	}
+	badSettings := env.authReq(t, http.MethodPut, "/api/v1/admin/skins/settings", map[string]any{"settings": map[string]any{"unknown": true}}, admin.ID, domain.RoleAdmin, group.ID)
+	if rec := doReq(env.Router, badSettings); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown skin setting status = %d, want 400", rec.Code)
+	}
+
+	// Home served by third-party skin with the same site theme controls as default.
 	rec = doReq(env.Router, newJSONReq(t, http.MethodGet, "/", nil))
 	body = rec.Body.String()
-	if rec.Header().Get("X-PicFast-Skin") != "stained" || !strings.Contains(body, "stained-skin-marker") || strings.Contains(body, "pf-marker") {
+	if rec.Header().Get("X-PicFast-Skin") != "stained" || !strings.Contains(body, "stained-skin-marker") || !strings.Contains(body, "pf-marker") {
 		t.Fatalf("third-party skin dispatch/custom_css scope wrong: %s", body)
+	}
+	for _, want := range []string{
+		`<title>Brand Site</title>`,
+		`<meta name="description" content="A fully branded image library.">`,
+		`<meta property="og:title" content="Brand Site">`,
+		`<link rel="canonical" href="http://localhost:0/">`,
+		`<link rel="icon" href="https://cdn.example.com/favicon.svg">`,
+		`"logo_url":"https://cdn.example.com/logo.svg"`,
+		`"logo_dark_url":"https://cdn.example.com/logo-dark.svg"`,
+		`"show_site_name":false`,
+		`"header_links":[{"label":"Docs","url":"/docs"}]`,
+		`"footer_links":[{"label":"Terms","url":"/terms"}]`,
+		`"copyright_text":"© Brand Site"`,
+		`"tagline":"Custom"`,
+		`"compact":true`,
+		`--accent: #112233`,
+		`--pink: #112233`,
+		`--pf-content-max: 1680px`,
+		`font-family: Georgia`,
+		`"title":{"en-US":"Welcome Home"}`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("third-party branded page missing %q; body: %s", want, body)
+		}
 	}
 
 	// Unimplemented route falls back to default skin.

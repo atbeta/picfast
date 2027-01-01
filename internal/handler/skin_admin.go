@@ -115,16 +115,61 @@ func (h *SkinAdminHandler) registryPayload(official []map[string]any) map[string
 
 func (h *SkinAdminHandler) listPayload() map[string]any {
 	official := h.runtime.OfficialPackages()
+	_, app := h.settings.config.RuntimeSnapshot()
+	theme := parseThemeConfigMap(app.ThemeConfig)
+	skinSettings := theme["skin_settings"]
+	if skinSettings == nil {
+		skinSettings = map[string]any{}
+	}
 	return map[string]any{
-		"items":       h.runtime.ListSkins(),
-		"official":    official,
-		"registry":    h.registryPayload(official),
-		"active_skin": h.runtime.configuredSkinID(),
-		"skin_api":    skin.CurrentAPIVersion,
+		"items":         h.runtime.ListSkins(),
+		"official":      official,
+		"registry":      h.registryPayload(official),
+		"active_skin":   h.runtime.configuredSkinID(),
+		"skin_settings": skinSettings,
+		"skin_api":      skin.CurrentAPIVersion,
 	}
 }
 
 func (h *SkinAdminHandler) List(w http.ResponseWriter, r *http.Request) {
+	Success(w, h.listPayload())
+}
+
+func (h *SkinAdminHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Settings json.RawMessage `json:"settings"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		Fail(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	id := h.runtime.configuredSkinID()
+	manifest := h.runtime.loadManifest(id)
+	if manifest == nil {
+		Fail(w, http.StatusNotFound, "active skin not found")
+		return
+	}
+	values, err := skin.ValidateSettings(manifest.Settings, req.Settings)
+	if err != nil {
+		Fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_, app := h.settings.config.RuntimeSnapshot()
+	theme := parseThemeConfigMap(app.ThemeConfig)
+	all, _ := theme["skin_settings"].(map[string]any)
+	if all == nil {
+		all = map[string]any{}
+	}
+	all[id] = values
+	theme["skin_settings"] = all
+	raw, _ := json.Marshal(theme)
+	server, draft := h.settings.config.RuntimeSnapshot()
+	draft.ThemeConfig = raw
+	if err := h.settings.persist(r.Context(), server, draft, nil); err != nil {
+		Fail(w, http.StatusInternalServerError, "failed to persist settings")
+		return
+	}
+	writeAuditLog(h.settings.queries, r, "admin.skin.settings", "skin", id, manifest.Name, map[string]any{"settings": values})
 	Success(w, h.listPayload())
 }
 

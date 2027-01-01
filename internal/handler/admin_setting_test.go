@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/domain"
 	"github.com/atbeta/picfast/internal/sqlc"
 )
@@ -135,14 +136,66 @@ func TestAdminSettingsRejectsNegativeGuestCapacity(t *testing.T) {
 	}
 }
 
+func TestAdminSettingsRejectsInvalidInterfaceConfig(t *testing.T) {
+	env := newTestEnv(t)
+	_, group, admin := env.seedSetup(t)
+	makeAdmin(t, env, admin.ID)
+
+	cases := []map[string]any{
+		{"unexpected": true},
+		{"header_links": []map[string]any{{"label": "Bad", "url": "javascript:alert(1)"}}},
+		{"header_links": []map[string]any{{"label": "Missing URL"}}},
+		{"footer_links": []map[string]any{{"label": "", "url": ""}}},
+	}
+	for _, config := range cases {
+		req := env.authReq(t, http.MethodPut, "/api/v1/admin/settings", map[string]any{"interface_config": config}, admin.ID, domain.RoleAdmin, group.ID)
+		rec := doReq(env.Router, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("config %v: status = %d, want 400; body: %s", config, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestAdminSettingsRejectsInvalidExperienceConfig(t *testing.T) {
+	env := newTestEnv(t)
+	_, group, admin := env.seedSetup(t)
+	makeAdmin(t, env, admin.ID)
+	cases := []map[string]any{
+		{"unexpected": true},
+		{"home": map[string]any{"blocks": []map[string]any{{"body": "missing title"}}}},
+	}
+	for _, config := range cases {
+		req := env.authReq(t, http.MethodPut, "/api/v1/admin/settings", map[string]any{"experience_config": config}, admin.ID, domain.RoleAdmin, group.ID)
+		rec := doReq(env.Router, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("config %v: status = %d, want 400; body: %s", config, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestAdminSettingsPersistSiteMetadata(t *testing.T) {
 	env := newTestEnv(t)
 	_, group, admin := env.seedSetup(t)
 	makeAdmin(t, env, admin.ID)
 
 	body := map[string]interface{}{
-		"site_description":   "A private image hosting service for the team.",
-		"favicon_url":        "https://img.example.com/favicon.ico",
+		"site_description": "A private image hosting service for the team.",
+		"favicon_url":      "https://img.example.com/favicon.ico",
+		"logo_url":         "https://img.example.com/logo.svg",
+		"logo_dark_url":    "https://img.example.com/logo-dark.svg",
+		"logo_alt":         "Team image library",
+		"show_site_name":   false,
+		"interface_config": map[string]any{
+			"header_links":   []map[string]any{{"label": "Docs", "url": "/docs"}},
+			"footer_links":   []map[string]any{{"label": "Terms", "url": "https://example.com/terms"}, {"label": "Plain note"}},
+			"copyright_text": "© ACME",
+		},
+		"experience_config": map[string]any{
+			"home": map[string]any{
+				"title":  map[string]string{"en-US": "Welcome", "zh-CN": "欢迎"},
+				"blocks": []map[string]any{{"title": "Fast", "body": "Image hosting", "link_label": "Docs", "link_url": "/docs"}},
+			},
+		},
 		"footer_text_1":      "京ICP备12345678号-1",
 		"footer_link_1":      "https://beian.miit.gov.cn/",
 		"footer_text_2":      "京公网安备11000002000001号",
@@ -167,6 +220,17 @@ func TestAdminSettingsPersistSiteMetadata(t *testing.T) {
 	if data["favicon_url"] != "https://img.example.com/favicon.ico" {
 		t.Fatalf("favicon_url = %v", data["favicon_url"])
 	}
+	if data["logo_url"] != "https://img.example.com/logo.svg" || data["logo_dark_url"] != "https://img.example.com/logo-dark.svg" || data["logo_alt"] != "Team image library" || data["show_site_name"] != false {
+		t.Fatalf("brand fields were not returned correctly: %v", data)
+	}
+	interfaceData, ok := data["interface_config"].(map[string]interface{})
+	if !ok || interfaceData["copyright_text"] != "© ACME" {
+		t.Fatalf("interface_config = %v", data["interface_config"])
+	}
+	experienceData, ok := data["experience_config"].(map[string]interface{})
+	if !ok || experienceData["home"].(map[string]interface{})["title"].(map[string]interface{})["en-US"] != "Welcome" {
+		t.Fatalf("experience_config = %v", data["experience_config"])
+	}
 	if data["footer_text_1"] != "京ICP备12345678号-1" {
 		t.Fatalf("footer_text_1 = %v", data["footer_text_1"])
 	}
@@ -183,6 +247,23 @@ func TestAdminSettingsPersistSiteMetadata(t *testing.T) {
 	}
 	if settings.FaviconUrl != "https://img.example.com/favicon.ico" {
 		t.Fatalf("persisted favicon_url = %q", settings.FaviconUrl)
+	}
+	if settings.LogoUrl != "https://img.example.com/logo.svg" || settings.LogoDarkUrl != "https://img.example.com/logo-dark.svg" || settings.LogoAlt != "Team image library" || settings.ShowSiteName {
+		t.Fatalf("persisted brand fields are incorrect: %+v", settings)
+	}
+	var persistedInterface config.InterfaceConfig
+	if err := json.Unmarshal(settings.InterfaceConfig, &persistedInterface); err != nil {
+		t.Fatalf("unmarshal persisted interface_config: %v", err)
+	}
+	if persistedInterface.CopyrightText != "© ACME" || len(persistedInterface.HeaderLinks) != 1 || persistedInterface.HeaderLinks[0].Label != "Docs" {
+		t.Fatalf("persisted interface_config = %s", settings.InterfaceConfig)
+	}
+	var persistedExperience config.ExperienceConfig
+	if err := json.Unmarshal(settings.ExperienceConfig, &persistedExperience); err != nil {
+		t.Fatalf("unmarshal persisted experience_config: %v", err)
+	}
+	if persistedExperience.Home.Title["en-US"] != "Welcome" || len(persistedExperience.Home.Blocks) != 1 {
+		t.Fatalf("persisted experience_config = %s", settings.ExperienceConfig)
 	}
 	var analytics map[string]string
 	if err := json.Unmarshal(settings.AnalyticsConfig, &analytics); err != nil {
@@ -369,9 +450,9 @@ func TestAdminSettingsInterfaceCustomization(t *testing.T) {
 	// notice, hide the login link.
 	body := map[string]interface{}{
 		"show_powered_by":              false,
-		"guest_upload_notice_title":   "Anonymous upload",
+		"guest_upload_notice_title":    "Anonymous upload",
 		"guest_upload_notice_subtitle": "Anonymous upload has no follow-up management. Please register for full features.",
-		"show_login_link":             false,
+		"show_login_link":              false,
 	}
 	req = env.authReq(t, http.MethodPut, "/api/v1/admin/settings", body, admin.ID, domain.RoleAdmin, group.ID)
 	rec = doReq(env.Router, req)
@@ -431,7 +512,7 @@ func TestAdminSettingsInterfaceCustomization(t *testing.T) {
 	// Empty notice fields = disabled (the web layer treats empty
 	// title AND subtitle as "hide the notice entirely").
 	reset := map[string]interface{}{
-		"guest_upload_notice_title":   "",
+		"guest_upload_notice_title":    "",
 		"guest_upload_notice_subtitle": "",
 	}
 	req = env.authReq(t, http.MethodPut, "/api/v1/admin/settings", reset, admin.ID, domain.RoleAdmin, group.ID)

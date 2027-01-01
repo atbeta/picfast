@@ -65,6 +65,40 @@
       },
       "description": "Advisory tags shown to the admin so they know what write features the skin's scripts exercise."
     },
+    "settings": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "Declarative fields used to generate the admin skin settings form.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "label", "type"],
+        "properties": {
+          "key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+          "label": {"type": "string", "minLength": 1, "maxLength": 80},
+          "description": {"type": "string", "maxLength": 300},
+          "type": {"type": "string", "enum": ["text", "textarea", "boolean", "color", "select", "number"]},
+          "default": {},
+          "required": {"type": "boolean"},
+          "placeholder": {"type": "string", "maxLength": 120},
+          "min": {"type": "number"},
+          "max": {"type": "number"},
+          "options": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["value", "label"],
+              "properties": {
+                "value": {"type": "string", "minLength": 1},
+                "label": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        }
+      }
+    },
     "preview": {
       "type": "string",
       "pattern": "^[^./][^/]*\\.(jpg|jpeg|png|webp|svg)$",

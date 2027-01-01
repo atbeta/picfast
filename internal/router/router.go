@@ -315,6 +315,10 @@ func New(
 				"app_name":                     app.Name,
 				"site_description":             app.SiteDescription,
 				"favicon_url":                  app.FaviconURL,
+				"logo_url":                     app.LogoURL,
+				"logo_dark_url":                app.LogoDarkURL,
+				"logo_alt":                     app.LogoAlt,
+				"show_site_name":               app.ShowSiteName,
 				"allow_guest_upload":           app.AllowGuestUpload,
 				"guest_capacity_bytes":         app.GuestCapacityBytes,
 				"allow_registration":           app.AllowRegistration,
@@ -336,6 +340,8 @@ func New(
 				"analytics_provider":           app.AnalyticsProvider,
 				"analytics_config":             normalizeJSON(app.AnalyticsConfig),
 				"theme_config":                 normalizeJSON(app.ThemeConfig),
+				"interface_config":             normalizeJSON(app.InterfaceConfig),
+				"experience_config":            normalizeJSON(app.ExperienceConfig),
 				"github_url":                   version.DefaultGitHubURL(),
 				"setup_required":               setupRequired,
 				"oauth_providers":              providerList,
@@ -555,6 +561,7 @@ func New(
 			r.Get("/skins", skinAdminHandler.List)
 			r.Post("/skins/registry/refresh", skinAdminHandler.RefreshRegistry)
 			r.Put("/skins/active", skinAdminHandler.Activate)
+			r.Put("/skins/settings", skinAdminHandler.UpdateSettings)
 			r.Post("/skins/install", skinAdminHandler.Install)
 			r.Post("/skins/install-official", skinAdminHandler.InstallOfficial)
 			r.Post("/skins/install-remote", skinAdminHandler.InstallRemote)

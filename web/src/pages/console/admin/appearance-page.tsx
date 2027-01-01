@@ -12,7 +12,8 @@ import { LoadingState } from '@/components/page-states'
 import { extractErrorMessage } from '@/lib/error-handler'
 import { getAdminSettings, updateAdminSettings } from '@/lib/admin-api'
 import { listSkins, activateSkin, installSkinZip, installCatalogSkin, refreshSkinRegistry, deleteSkin, type SkinInfo, type RegistrySkinPackage } from '@/lib/skin-api'
-import type { ThemeMode } from '@/lib/theme-config'
+import type { ThemeConfig, ThemeMode } from '@/lib/theme-config'
+import { SkinSettingsForm } from './skin-settings-form'
 
 export function AdminAppearancePage() {
   const { t } = useTranslation()
@@ -25,6 +26,11 @@ export function AdminAppearancePage() {
   const [mode, setMode] = useState<ThemeMode | ''>('')
   const [accent, setAccent] = useState('')
   const [ambient, setAmbient] = useState<boolean | null>(null)
+  const [fontFamily, setFontFamily] = useState('')
+  const [borderRadius, setBorderRadius] = useState('')
+  const [contentWidth, setContentWidth] = useState('')
+  const [density, setDensity] = useState('')
+  const [motion, setMotion] = useState('')
   const [savingTheme, setSavingTheme] = useState(false)
   const [registryQuery, setRegistryQuery] = useState('')
   const [registryStyle, setRegistryStyle] = useState('all')
@@ -44,6 +50,12 @@ export function AdminAppearancePage() {
   const currentMode: ThemeMode = (mode || theme.mode || 'system') as ThemeMode
   const currentAccent = accent !== '' ? accent : (theme.accent_color ?? '')
   const currentAmbient = ambient !== null ? ambient : (theme.ambient_color ?? true)
+  const currentFont = fontFamily || theme.font_family || ''
+  const currentRadius = borderRadius || theme.border_radius || ''
+  const currentWidth = contentWidth || theme.content_width || ''
+  const currentDensity = density || theme.density || ''
+  const currentMotion = motion || theme.motion || ''
+  const activeSkin = skinsData?.items.find((item) => item.active)
 
   const invalidateTheme = async () => {
     await Promise.all([
@@ -182,12 +194,22 @@ export function AdminAppearancePage() {
           mode: currentMode,
           accent_color: currentAccent.trim(),
           ambient_color: currentAmbient,
+          font_family: (currentFont || undefined) as ThemeConfig['font_family'],
+          border_radius: currentRadius,
+          content_width: (currentWidth || undefined) as ThemeConfig['content_width'],
+          density: (currentDensity || undefined) as ThemeConfig['density'],
+          motion: (currentMotion || undefined) as ThemeConfig['motion'],
         },
       })
       toast.success(t('skin.saved'))
       setMode('')
       setAccent('')
       setAmbient(null)
+      setFontFamily('')
+      setBorderRadius('')
+      setContentWidth('')
+      setDensity('')
+      setMotion('')
       await invalidateTheme()
     } catch (err) {
       toast.error(extractErrorMessage(err, t('skin.saveFailed')))
@@ -370,6 +392,15 @@ export function AdminAppearancePage() {
         </div>
       </section>
 
+      {activeSkin ? (
+        <SkinSettingsForm
+          key={activeSkin.id}
+          skin={activeSkin}
+          stored={skinsData?.skin_settings?.[activeSkin.id] ?? {}}
+          onSaved={invalidateTheme}
+        />
+      ) : null}
+
       <section className="rounded-2xl border border-border/50 bg-card p-5 shadow-sm space-y-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -502,6 +533,32 @@ export function AdminAppearancePage() {
             <p className="mt-0.5 text-xs text-muted-foreground">{t('skin.ambientHint')}</p>
           </div>
           <Switch checked={currentAmbient} onCheckedChange={(v) => setAmbient(Boolean(v))} />
+        </div>
+
+        <div className="grid gap-4 border-t border-border/50 pt-5 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="space-y-2 text-sm font-medium">{t('skin.fontFamily')}
+            <select value={currentFont} onChange={(event) => setFontFamily(event.target.value)} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="">{t('skin.tokenInherit')}</option><option value="system">System</option><option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Mono</option><option value="rounded">Rounded</option>
+            </select>
+          </label>
+          <label className="space-y-2 text-sm font-medium">{t('skin.borderRadius')}
+            <input value={currentRadius} onChange={(event) => setBorderRadius(event.target.value)} placeholder="0.75rem" className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm" />
+          </label>
+          <label className="space-y-2 text-sm font-medium">{t('skin.contentWidth')}
+            <select value={currentWidth} onChange={(event) => setContentWidth(event.target.value)} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="">{t('skin.tokenInherit')}</option><option value="standard">{t('skin.widthStandard')}</option><option value="wide">{t('skin.widthWide')}</option><option value="full">{t('skin.widthFull')}</option>
+            </select>
+          </label>
+          <label className="space-y-2 text-sm font-medium">{t('skin.density')}
+            <select value={currentDensity} onChange={(event) => setDensity(event.target.value)} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="">{t('skin.tokenInherit')}</option><option value="comfortable">{t('skin.densityComfortable')}</option><option value="compact">{t('skin.densityCompact')}</option>
+            </select>
+          </label>
+          <label className="space-y-2 text-sm font-medium">{t('skin.motion')}
+            <select value={currentMotion} onChange={(event) => setMotion(event.target.value)} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
+              <option value="">{t('skin.tokenInherit')}</option><option value="full">{t('skin.motionFull')}</option><option value="reduced">{t('skin.motionReduced')}</option><option value="none">{t('skin.motionNone')}</option>
+            </select>
+          </label>
         </div>
 
         <div>

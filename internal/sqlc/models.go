@@ -204,6 +204,12 @@ type SiteSetting struct {
 	GuestUploadNoticeTitle    string          `json:"guest_upload_notice_title"`
 	GuestUploadNoticeSubtitle string          `json:"guest_upload_notice_subtitle"`
 	ShowLoginLink             bool            `json:"show_login_link"`
+	LogoUrl                   string          `json:"logo_url"`
+	LogoDarkUrl               string          `json:"logo_dark_url"`
+	LogoAlt                   string          `json:"logo_alt"`
+	ShowSiteName              bool            `json:"show_site_name"`
+	InterfaceConfig           json.RawMessage `json:"interface_config"`
+	ExperienceConfig          json.RawMessage `json:"experience_config"`
 }
 
 type StoredObject struct {

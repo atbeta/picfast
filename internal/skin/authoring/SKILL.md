@@ -64,6 +64,9 @@ capabilities:            # optional advisory tags shown to admin: guest-upload, 
   - guest-upload
   - member-upload
   - library-write
+settings:                # optional: declarative admin form fields; text/textarea/boolean/color/select/number
+  - {key: show_hero, label: Show hero, type: boolean, default: true}
+  - {key: layout, label: Layout, type: select, default: grid, options: [{value: grid, label: Grid}, {value: list, label: List}]}
 preview: preview.jpg     # optional: plain filename .jpg/.jpeg/.png/.webp/.svg in skin root; FILE MUST EXIST if set
 routes:                  # REQUIRED: non-empty subset of [home, gallery, upload, albums, tags, image]
   - home
@@ -97,11 +100,13 @@ Server CSP is NOT relaxed for skins:
 
 ## 5. What Server Injects Into `<head>`
 
+The server rewrites the page title and injects site description, canonical, OG/Twitter metadata and favicon for every skin. Image routes retain their image-specific title and large-image sharing tags.
+
 In order, immediately after `<head>`:
-1. `<base href="/skins/<resolvedSkinId>/">`
+1. Site metadata, favicon and `<base href="/skins/<resolvedSkinId>/">`
 2. `<script>window.__PF_BOOT__ = {...};</script>` (safe JSON)
-3. For `id == "default"` ONLY: theme head tags (initial dark-class script, `accent_color` as `--primary`, and `custom_css` from admin settings). Third-party skins never get `custom_css`.
-4. `<script src="/_skin-kit/v1.js"></script>` -> synchronously defines `window.PicFastKit` and applies initial `html.dark` class.
+3. `<script src="/_skin-kit/v1.js"></script>` -> synchronously defines `window.PicFastKit` and applies initial `html.dark` class.
+4. Before `</head>` for EVERY skin: theme head tags (initial dark-class script, global accent variables and `custom_css` from admin settings), after the skin's own styles so deployers can override them.
 
 For `image` route, server also injects OG meta (`og:title`, `og:image` pointing to thumbnail `/t/<md5>.png` or original for svg, `og:description`, `twitter:card`, `<title>`). Private images only leak OG data to their owner or admin.
 
@@ -112,18 +117,25 @@ For `image` route, server also injects OG meta (`og:title`, `og:image` pointing 
 | `app_name` | string | Site name |
 | `site_description` | string | Site subtitle/description |
 | `favicon_url` | string | Favicon URL (may be empty) |
+| `logo_url` / `logo_dark_url` | string | Light/dark brand logos; fall back to favicon and each other |
+| `logo_alt` | string | Logo alternative text when the text site name is hidden |
+| `show_site_name` | boolean | Whether `pf.renderBrand` includes the text site name |
+| `settings` | object | Skin-specific values resolved from manifest `settings` defaults and admin configuration |
+| `home` | object | Localized home hero, announcement and content blocks |
 | `allow_guest_upload` | boolean | Whether guests can upload |
 | `guest_capacity_bytes` | number | Max guest upload size in bytes |
 | `guest_image_ttl` | string | Guest retention duration string e.g. `"24h0m0s"` (empty = permanent) |
 | `default_image_ttl` | string | Default member retention duration string |
 | `allow_registration` / `allow_oauth_registration` / `require_email_verification` | boolean | Auth policy flags |
 | `oauth_providers` | Array<{id, display_name}> | Enabled OAuth providers. Link to `/api/v1/auth/oauth/{id}`? NO — official login page `/login` handles OAuth start with CSRF state; link to `/login` instead. |
-| `footer_text_1`, `footer_link_1`, `footer_text_2`, `footer_link_2` | string | Footer links |
+| `footer_text_1`, `footer_link_1`, `footer_text_2`, `footer_link_2` | string | Legacy footer links, used when structured footer links are empty |
+| `header_links` / `footer_links` | Array<{label,url}> | Structured public navigation and footer links |
+| `copyright_text` | string | Independent footer copyright notice |
 | `show_powered_by`, `show_login_link` | boolean | Footer/login link toggles |
 | `guest_upload_notice_title`, `guest_upload_notice_subtitle` | string | Guest upload notice |
 | `base_url` | string | `server.base_url` (may be empty) |
 | `mode` | `'light'\|'dark'\|'system'` | Site default mode (localStorage `'theme'` overrides) |
-| `accent_color` | string | Site accent hex or empty. Third-party skins may apply `document.documentElement.style.setProperty('--accent', pf.boot.accent_color)` |
+| `accent_color` | string | Site accent color, injected globally into `--primary`, `--ring`, `--accent`, `--gold`, `--pink` and `--accent-soft`; available for additional skin-specific rules |
 | `ambient_color` | boolean | Ambient color toggle (used by default skin) |
 | `skin` | string | Skin ID that actually rendered this page |
 | `route` | string | Current route type (`home`..`image`) |
@@ -155,7 +167,11 @@ All methods use same-origin cookie auth and localStorage `token`/`refresh_token`
 - `pf.link(imageOrUrl, format?) -> string`: `format` in `'url' | 'markdown' | 'html' | 'bbcode'` or custom template containing `{url}` / `{name}` (e.g. `'![]({url})'`). Reads `image.links` if present, or `image.url`, or string URL. Default format = last copied format (`localStorage['pf_copy_format']`) or `'url'`.
 - `pf.copy(imageOrUrl, format?) -> Promise<void>` — copies link, remembers non-template format.
 - `pf.copyText(text) -> Promise<void>` — copies arbitrary string.
-- `pf.renderFooter(container, { showDescription? }?) -> HTMLElement|null` — renders configured `footer_text_1/2` (with `footer_link_1/2` restricted to safe URLs), optional `site_description` (pass `showDescription: false` to omit), and `Powered by PicFast <version>` when `show_powered_by !== false`. Uses safe DOM text nodes (no innerHTML/XSS). Re-call on `pf.onLocaleChange` only if you add your own localized labels around it.
+- `pf.content(key) -> string` — resolves localized home text with locale/prefix/en-US/zh-CN/default fallbacks.
+- `pf.renderHomeContent(container, { showHero? }?) -> HTMLElement|null` — renders announcement, localized hero and content blocks with safe DOM nodes; `showHero:false` omits the hero.
+- `pf.renderBrand(container, options?) -> HTMLElement|null` — renders the configured light/dark logo and site name with safe DOM nodes. Respects `show_site_name`, falls back to favicon, and repaints on theme changes. Options: `showLogo`, `showName`, `uppercase`, `gap`, `logoHeight`, `maxLogoWidth`, `imageClass`, `nameClass`.
+- `pf.renderHeaderLinks(container, { linkClass? }?) -> HTMLElement|null` — appends configured `header_links` with safe DOM anchors. Only replaces nodes previously managed by this helper, preserving the skin's core navigation.
+- `pf.renderFooter(container, { showDescription? }?) -> HTMLElement|null` — renders structured `footer_links` (legacy `footer_text_1/2` as fallback), `copyright_text`, optional `site_description` (pass `showDescription: false` to omit), and `Powered by PicFast <version>` when `show_powered_by !== false`. Uses safe DOM text nodes (no innerHTML/XSS). Re-call on `pf.onLocaleChange` only if you add your own localized labels around it.
 - `pf.cachedSession() -> object|null|undefined` — synchronous `sessionStorage` hint from the last resolved `pf.session()` in this tab (bound to the current access token). Returns user object (last known member), `null` (last known guest), or `undefined` (unknown). Use ONLY for initial header paint to prevent login-button flash; never for auth guards or permission checks. Track a `sessionReady` flag (`hint !== undefined`): when user is null and `sessionReady` is false render a neutral skeleton placeholder, not login links; after `pf.session()` resolves set `sessionReady = true` and re-render.
 - `pf.imageSrc(imageOrUrl)` / `pf.thumbSrc(imageOrUrl)` / `pf.localURL(url)` -> `string` — same-origin-safe URLs for **in-page `<img src>` and canvas color sampling** (rewrites `/i/` and `/t/` absolute URLs to root-relative paths; preserves `blob:`, `data:` and external S3/CDN object URLs). NEVER put `links.url` or `links.thumbnail_url` directly into `<img src>`: if the site's configured `base_url` differs from the visitor's current origin (or points to another host), absolute URLs 404 as `text/plain` and get ORB-blocked, breaking all thumbnails/detail images. Keep `pf.link()` for copied/shared links only.
 - Theme: `pf.theme()` (`'light'|'dark'`), `pf.themePreference()` (`'light'|'dark'|'system'`), `pf.setTheme(mode)` (updates `<html class="dark">`), `pf.onThemeChange(cb)` -> returns unsubscribe. Match dark styles via `html.dark` selector or `.dark` root class.

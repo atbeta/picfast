@@ -51,7 +51,19 @@ capabilities:          # 可选，写能力声明标签（向站长展示该皮�
   - library-write
 routes: [home, gallery] # 必填，至少一个；只能是上面的 6 个路由类型
 preview: preview.jpg   # 可选，必须是皮肤目录下的单个文件名（.jpg/.jpeg/.png/.webp/.svg），且文件存在
+settings:             # 可选，后台据此自动生成皮肤设置表单
+  - key: show_hero
+    label: Show hero
+    type: boolean
+    default: true
+  - key: layout
+    label: Gallery layout
+    type: select
+    default: grid
+    options: [{value: grid, label: Grid}, {value: list, label: List}]
 ```
+
+支持 `text`、`textarea`、`boolean`、`color`、`select`、`number`；可声明 `default`、`required`、`placeholder`、`options`、`min`、`max`。保存接口会按当前皮肤 Schema 重新校验，未知字段拒绝；皮肤通过 `pf.boot.settings` 读取解析后的配置和默认值。
 
 - `skin.yaml` 采用**严格字段校验**（`additionalProperties: false` + Go `KnownFields`）：未知字段或字段名拼写错误（如写成 `route:`）会在安装/加载时直接报错并给出提示。
 - `capabilities` 含义（仅作告知展示，不改变权限边界）：
@@ -100,16 +112,16 @@ preview: preview.jpg   # 可选，必须是皮肤目录下的单个文件名（.
 
 ## 4. 服务端为皮肤注入了什么
 
-皮肤 HTML 在返回浏览器前，服务端会在 `<head>` 内注入：
+皮肤 HTML 在返回浏览器前，服务端会统一重写站点标题，并注入站点 description、canonical、OG/Twitter 元信息及 favicon；图片详情页使用图片自己的标题和大图分享元信息。除此之外，还会在 `<head>` 内注入：
 
 1. `<base href="/skins/<皮肤id>/">`  
    - 因此皮肤里的相对路径资源 `<link rel="stylesheet" href="style.css">`、`<script src="app.js">` 会自动指向 `/skins/<id>/style.css` 等。
    - **不要在自己的 HTML 里再写 `<base>` 标签**（后写的 `<base>` 会覆盖服务端注入的标签，导致相对资源 404；体检脚本会将其判为错误）。
    - 页面跳转链接请**始终写根绝对路径**（如 `<a href="/gallery">`），不要写 `./gallery`（`<base>` 会把它解析到 `/skins/<id>/gallery`）。皮肤构建工具若配置 `base`，请使用 `./` 相对路径（Vite 配置 `base: './'`），**不要引用根路径 `/assets/...`**——`/assets/` 是官方 SPA 的构建产物目录，不属于第三方皮肤目录。
-2. `window.__PF_BOOT__`（`pf.boot` 的数据源）：站名、Logo、描述、页脚、访客上传开关与大小/保存期限制、允许注册与 OAuth 提供方、亮暗 `mode`、`accent_color`、`ambient_color`、`skin_api`、当前路由 `route`、浏览器语言 `locale`、`preview` 预览态等。随 HTML 一次返回，**没有额外配置请求导致的闪烁**。
+2. `window.__PF_BOOT__`（`pf.boot` 的数据源）：站名、独立亮暗 Logo、描述、结构化页头/页脚链接、版权文案、旧页脚回退字段、访客上传开关与大小/保存期限制、允许注册与 OAuth 提供方、皮肤专属 `settings`、本地化首页 `home`、亮暗 `mode`、`accent_color`、`ambient_color`、`skin_api`、当前路由 `route`、浏览器语言 `locale`、`preview` 预览态等。随 HTML 一次返回，**没有额外配置请求导致的闪烁**。
 3. `<script src="/_skin-kit/v1.js"></script>`：在皮肤自己的脚本执行前就加载好 `window.PicFastKit`。**皮肤作者无需也不要重复写这个 script 标签**（重复执行会重置 kit 内部缓存与事件订阅）。
 
-对于默认皮肤（`id == default`）和官方界面，服务端还会内联 `theme_config.custom_css`、`accent_color`（注入为 `--primary` 变量）和初始 dark class 脚本；**第三方皮肤不注入 `custom_css`**，第三方皮肤如需应用站点强调色可读取 `pf.boot.accent_color` 后通过 JS `document.documentElement.style.setProperty(...)` 设置。
+对于官方界面和**所有皮肤**，服务端都会内联初始 dark class 脚本、`theme_config.custom_css` 与 `accent_color`。主题样式在 `</head>` 前、皮肤自身样式之后注入，保证部署者可以最终覆盖；强调色同时映射到 `--primary`、`--ring`、`--accent`、`--gold`、`--pink` 和 `--accent-soft`。皮肤仍可通过 `pf.boot.accent_color` 实现自己的扩展规则。
 
 图片详情页 OG 分享图默认使用站点缩略图 `/t/<md5>.png`（svg/ico 除外），避免外链爬虫抓取几十 MB 原图导致超时。非公开且非所有者访问只注入站点级 OG，并带 `noindex, noimageindex`。
 
@@ -197,7 +209,11 @@ Kit v1 的可选模块 `pf.gallery` 不依赖前端框架。兼容较早版本�
 - `pf.link(image, format?)`：`image` 可以是带 `links` 的上传/列表对象，或直接是 URL 字符串。`format` 支持 `'url' | 'markdown' | 'html' | 'bbcode'`，或自定义模板字符串（如 `'![]({url}) <!-- {name} -->'`）。不传 `format` 时默认使用上次复制格式（`localStorage['pf_copy_format']`）或 `'url'`。
 - `pf.copy(image, format?)`：复制到剪贴板并记住该格式。
 - `pf.copyText(text)`：复制任意文本（如批量拼接链接）。
-- `pf.renderFooter(container, { showDescription? }?)`：把后台配置的站点页脚安全渲染到容器里（全部用 `textContent` 写入，不拼 HTML）：两组页脚文案/链接（仅放行 http/https/mailto/根相对路径，`javascript:` 等危险协议自动降级为纯文本）、可选 `site_description`（传 `showDescription: false` 关闭），以及 `show_powered_by` 为 `true` 时的 `Powered by PicFast <版本号>`（内部请求公开接口 `/api/v1/version` 获取版本号与 `github_url`）。建议每款皮肤都在底部放一个容器调用它，保证站点的页脚配置在所有皮肤下都能展示。默认皮肤和官方四套包已全部接入；官方 React 页面（`/settings`、`/admin`、`/login` 等）也会挂载原有的 `SiteFooter` 组件。
+- `pf.content(key)`：读取首页本地化字段，按当前语言、语言前缀、en-US、zh-CN、default 顺序回退。
+- `pf.renderHomeContent(container, { showHero? }?)`：安全渲染公告、本地化 Hero 与内容块；`showHero:false` 只渲染公告和内容块。
+- `pf.renderBrand(container, { showLogo?, showName?, uppercase?, gap?, logoHeight?, maxLogoWidth?, imageClass?, nameClass? }?)`：把后台配置的品牌 LOGO 与站名安全渲染到容器，全部通过 DOM 节点与 `textContent` 创建。暗色模式优先 `logo_dark_url`，之后依次回退 `logo_url`、`favicon_url`、内置图标；遵守 `show_site_name`，主题切换时自动重绘。官方 8 套皮肤和 Starter 均已接入。
+- `pf.renderHeaderLinks(container, { linkClass? }?)`：把 `header_links` 以安全 `<a>` 节点追加到皮肤导航。只移除自己上次管理的节点，不清空皮肤核心路由；支持根相对路径与 http/https 外链。官方 8 套皮肤和 Starter 已接入。
+- `pf.renderFooter(container, { showDescription? }?)`：把后台配置的站点页脚安全渲染到容器里（全部用 `textContent` 写入，不拼 HTML）：优先渲染结构化 `footer_links`，没有则回退到两组旧页脚字段，另可显示 `copyright_text`、可选 `site_description`（传 `showDescription: false` 关闭），以及 `show_powered_by` 为 `true` 时的 `Powered by PicFast <版本号>`（内部请求公开接口 `/api/v1/version` 获取版本号与 `github_url`）。建议每款皮肤都在底部放一个容器调用它，保证站点的页脚配置在所有皮肤下都能展示。默认皮肤和官方 8 套包已全部接入；官方 React 页面（`/settings`、`/admin`、`/login` 等）也会挂载原有的 `SiteFooter` 组件。
 - `pf.cachedSession()`：同步返回当前标签页上一次 `pf.session()` 权威结果写入 `sessionStorage` 的会话提示（与当前 access token 绑定）。已登录返回用户对象，已知游客返回 `null`，完全未知返回 `undefined`。**只用于顶栏首屏绘制避免「登录」按钮闪烁，绝不能用于权限判断或路由守卫**——权威状态仍必须用 `pf.session()` 确认。配合 `sessionReady` 状态：提示未知（`undefined`）时渲染占位骨架而非登录按钮，等 `pf.session()` resolve 后再更新。
 - `pf.localURL(url)` / `pf.imageSrc(image)` / `pf.thumbSrc(image)`：返回适合**页面内 `<img src>` 或 canvas 取色**的同源展示地址（把 `/i/`、`/t/` 绝对地址转成同源相对路径，保留 `blob:`/`data:` 与外部对象存储地址不变）。**页面内显示图片请一律用 `pf.imageSrc`/`pf.thumbSrc`，不要直接把 `links.url`/`thumbnail_url` 塞给 `<img src>`**——当站点配置的 `base_url` 与访问域名不一致时，外链会打到另一台机器返回 404 `text/plain` 并触发浏览器 ORB 拦截导致全站裂图；分享/复制链接仍用 `pf.link()`。
 
@@ -257,7 +273,7 @@ node scripts/skin-tool.mjs pack ./my-skin -o my-skin.zip
 
 ### 8.3 浏览器端到端冒烟脚本（Playwright）
 
-仓库提供 `scripts/e2e-skins.mjs`（零侵入依赖，不写入 `web/package.json`），针对真实运行中的 PicFast 服务做浏览器级广泛验证：UI 初始化/登录、官方包一键安装、第三方 zip 上传/卡片启用/恢复默认、6 套皮肤 × 6 路由分发与迷你部分路由皮肤的回落兜底、`/admin`、`/settings`、`/login` 永不皮肤化、缩略图与原图真实加载（`naturalWidth`）、JS 异常与静态资源 404 零检出、kit 资源封装、上传取消队列、`?preview_skin=` 跨页保持与退出、`/login?next=` 回跳与外域拒绝、游客真实上传与复制链接 UI，并自动保存各皮肤截图。
+仓库提供 `scripts/e2e-skins.mjs`（零侵入依赖，不写入 `web/package.json`），针对真实运行中的 PicFast 服务做浏览器级广泛验证：UI 初始化/登录、首次设置品牌向导、独立亮暗 LOGO 上传与站点品牌保存、结构化页头/页脚链接与版权、皮肤 Schema 自动设置、设计令牌、本地化首页内容与内容块、品牌预设导出和导入、每套皮肤的标题/favicon/亮暗 LOGO/自定义导航/全局强调色与自定义 CSS、官方包一键安装、第三方 zip 上传/卡片启用/恢复默认、全部皮肤 × 6 路由分发与迷你部分路由皮肤的回落兜底、`/admin`、`/settings`、`/login` 永不皮肤化、缩略图与原图真实加载（`naturalWidth`）、JS 异常与静态资源 404 零检出、kit 资源封装、上传取消队列、`?preview_skin=` 跨页保持与退出、`/login?next=` 回跳与外域拒绝、游客真实上传与复制链接 UI，并自动保存各皮肤截图。
 
 运行方式：
 

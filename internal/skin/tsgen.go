@@ -65,9 +65,15 @@ func tsType(rt reflect.Type) string {
 		if rt.Elem() == reflect.TypeOf(OAuthProvider{}) {
 			return "Array<{ id: string; display_name: string }>"
 		}
+		if rt.Elem() == reflect.TypeOf(Link{}) {
+			return "Array<{ label: string; url: string }>"
+		}
 	}
 	if rt == reflect.TypeOf("") {
 		return "string"
+	}
+	if rt.Kind() == reflect.Map {
+		return "Record<string, unknown>"
 	}
 	return "unknown"
 }

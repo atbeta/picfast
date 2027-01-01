@@ -26,6 +26,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { LanguageSwitcher } from '../../components/language-switcher'
+import { SiteBrand } from '../../components/site-brand'
 import { ThemeSwitcher } from '../../components/theme-switcher'
 import { getSiteConfig } from '../../lib/site-config'
 
@@ -71,8 +72,6 @@ function OfficialSectionLayout({
 }) {
   const { t } = useTranslation()
   const { data: config } = useQuery({ queryKey: ['site-config'], queryFn: getSiteConfig })
-  const appName = config?.app_name?.trim() || t('appName')
-  const logoSrc = config?.favicon_url?.trim() || '/favicon-default.svg'
   const [mobileOpen, setMobileOpen] = useState(false)
   const isSettings = variant === 'settings'
 
@@ -94,17 +93,15 @@ function OfficialSectionLayout({
               <span className="sr-only">{t('nav.menu')}</span>
             </Button>
             <a href="/gallery" className="flex min-w-0 items-center gap-2.5 hover:opacity-80 transition-opacity">
-              <div className="pf-site-logo h-7 w-7 shrink-0 overflow-hidden rounded-md border border-border/50 bg-background">
-                <img
-                  src={logoSrc}
-                  alt="logo"
-                  className="block size-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.src = '/favicon-default.svg'
-                  }}
+              {config ? (
+                <SiteBrand
+                  config={config}
+                  imageClassName="h-7 w-auto max-w-36 shrink-0 object-contain"
+                  nameClassName="truncate text-[15px] font-semibold"
                 />
-              </div>
-              <span className="truncate text-[15px] font-semibold">{appName}</span>
+              ) : (
+                <span className="h-7 w-24 animate-pulse rounded-md bg-muted/50" aria-hidden="true" />
+              )}
             </a>
             <span className="hidden text-muted-foreground/40 sm:inline">/</span>
             <span className="hidden text-sm font-medium text-muted-foreground sm:inline">

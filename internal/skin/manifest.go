@@ -56,20 +56,21 @@ var ValidPreviewExts = map[string]bool{
 }
 
 type Manifest struct {
-	ID           string   `yaml:"id" json:"id"`
-	Name         string   `yaml:"name" json:"name"`
-	Description  string   `yaml:"description" json:"description"`
-	Version      string   `yaml:"version" json:"version"`
-	Author       string   `yaml:"author" json:"author"`
-	Homepage     string   `yaml:"homepage" json:"homepage"`
-	MinSkinAPI   int      `yaml:"min_skin_api" json:"min_skin_api"`
-	MaxSkinAPI   int      `yaml:"max_skin_api" json:"max_skin_api"`
-	Entry        string   `yaml:"entry" json:"entry"`
-	Routes       []string `yaml:"routes" json:"routes"`
-	Capabilities []string `yaml:"capabilities" json:"capabilities"`
-	Preview      string   `yaml:"preview" json:"preview"`
-	Builtin      bool     `yaml:"-" json:"builtin"`
-	Dir          string   `yaml:"-" json:"-"`
+	ID           string          `yaml:"id" json:"id"`
+	Name         string          `yaml:"name" json:"name"`
+	Description  string          `yaml:"description" json:"description"`
+	Version      string          `yaml:"version" json:"version"`
+	Author       string          `yaml:"author" json:"author"`
+	Homepage     string          `yaml:"homepage" json:"homepage"`
+	MinSkinAPI   int             `yaml:"min_skin_api" json:"min_skin_api"`
+	MaxSkinAPI   int             `yaml:"max_skin_api" json:"max_skin_api"`
+	Entry        string          `yaml:"entry" json:"entry"`
+	Routes       []string        `yaml:"routes" json:"routes"`
+	Capabilities []string        `yaml:"capabilities" json:"capabilities"`
+	Preview      string          `yaml:"preview" json:"preview"`
+	Settings     []SettingSchema `yaml:"settings" json:"settings"`
+	Builtin      bool            `yaml:"-" json:"builtin"`
+	Dir          string          `yaml:"-" json:"-"`
 }
 
 func (m *Manifest) Normalize() {
@@ -139,6 +140,9 @@ func (m *Manifest) Validate() error {
 	}
 	slices.Sort(cleanCap)
 	m.Capabilities = cleanCap
+	if err := ValidateSettingSchemas(m.Settings); err != nil {
+		return err
+	}
 	return nil
 }
 

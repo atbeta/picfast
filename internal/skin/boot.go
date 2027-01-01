@@ -6,12 +6,21 @@ type OAuthProvider struct {
 	DisplayName string `json:"display_name"`
 }
 
+type Link struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
 // Boot is the single source of truth for window.__PF_BOOT__ (pf.boot) injected
 // into every skin HTML shell by the server.
 type Boot struct {
 	AppName                   string          `json:"app_name"`
 	SiteDescription           string          `json:"site_description"`
 	FaviconURL                string          `json:"favicon_url"`
+	LogoURL                   string          `json:"logo_url"`
+	LogoDarkURL               string          `json:"logo_dark_url"`
+	LogoAlt                   string          `json:"logo_alt"`
+	ShowSiteName              bool            `json:"show_site_name"`
 	AllowGuestUpload          bool            `json:"allow_guest_upload"`
 	GuestCapacityBytes        int64           `json:"guest_capacity_bytes"`
 	GuestImageTTL             string          `json:"guest_image_ttl"`
@@ -20,6 +29,9 @@ type Boot struct {
 	AllowOauthRegistration    bool            `json:"allow_oauth_registration"`
 	RequireEmailVerification  bool            `json:"require_email_verification"`
 	OAuthProviders            []OAuthProvider `json:"oauth_providers"`
+	HeaderLinks               []Link          `json:"header_links"`
+	FooterLinks               []Link          `json:"footer_links"`
+	CopyrightText             string          `json:"copyright_text"`
 	FooterText1               string          `json:"footer_text_1"`
 	FooterLink1               string          `json:"footer_link_1"`
 	FooterText2               string          `json:"footer_text_2"`
@@ -39,4 +51,6 @@ type Boot struct {
 	Locale                    string          `json:"locale"`
 	SetupRequired             bool            `json:"setup_required"`
 	Preview                   bool            `json:"preview"`
+	Settings                  map[string]any  `json:"settings"`
+	Home                      map[string]any  `json:"home"`
 }
