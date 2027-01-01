@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/atbeta/picfast/internal/domain"
 	picmetrics "github.com/atbeta/picfast/internal/metrics"
 	"github.com/atbeta/picfast/internal/service"
+	"github.com/atbeta/picfast/internal/service/storage"
 	"github.com/atbeta/picfast/internal/sqlc"
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/sync/singleflight"
@@ -65,43 +67,12 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Moderation check: pending/rejected images are only visible to owner or admin
-	if img.ModerationStatus != "approved" && img.ModerationStatus != "" {
-		userID, ok := r.Context().Value(domain.ContextKeyUserID).(int64)
-		role := domain.RoleUser
-		if rVal, rOk := r.Context().Value(domain.ContextKeyRole).(domain.UserRole); rOk {
-			role = rVal
-		}
-		if !ok || (img.UserID.Int64 != userID && role != domain.RoleAdmin) {
-			result = "denied"
-			http.NotFound(w, r)
-			return
-		}
+	if !canServeImage(r.Context(), &img, time.Now()) {
+		result = "denied"
+		http.NotFound(w, r)
+		return
 	}
 
-	// Permission check
-	if img.Permission == int16(domain.PermissionPrivate) {
-		userID, ok := r.Context().Value(domain.ContextKeyUserID).(int64)
-		role := domain.RoleUser
-		if rVal, rOk := r.Context().Value(domain.ContextKeyRole).(domain.UserRole); rOk {
-			role = rVal
-		}
-		if !ok || (img.UserID.Int64 != userID && role != domain.RoleAdmin) {
-			result = "denied"
-			slog.Info("private image access denied",
-				"key", img.Key,
-				"path", r.URL.Path,
-				"authed", ok,
-				"request_user_id", userID,
-				"owner_user_id", img.UserID.Int64,
-				"role", role,
-			)
-			http.NotFound(w, r)
-			return
-		}
-	}
-
-	// Load strategy and group config
 	strategy, err := h.db.GetStrategyByID(r.Context(), img.StrategyID.Int64)
 	if err != nil {
 		result = "error"
@@ -115,7 +86,7 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	pathname := img.Name
 	if img.Path != "" && img.Path != "." {
@@ -123,21 +94,53 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The gallery needs the original bytes on this origin even for direct-link storage.
-	// Leave normal image delivery and non-owner requests unchanged.
 	viewer, authenticated := r.Context().Value(domain.ContextKeyUserID).(int64)
 	download := authenticated && img.UserID.Valid && img.UserID.Int64 == viewer && r.URL.Query().Get("download") == "1"
-	if download {
-		w.Header().Set("Content-Disposition", "attachment")
-	}
-	if !download && strategy.StrategyType == "webdav" && service.IsDirectLinkMode(strategy.Configs) {
+	public := !download && publiclyCacheable(&img)
+	if public && params.IsEmpty() && strategy.StrategyType == "webdav" && service.IsDirectLinkMode(strategy.Configs) {
 		if wds, ok := store.(interface{ HasPublicURL() bool }); ok && wds.HasPublicURL() {
-			if img.Permission == int16(domain.PermissionPublic) && params.IsEmpty() {
-				w.Header().Set("Cache-Control", "public, max-age=2592000")
-				http.Redirect(w, r, store.URL(pathname), http.StatusFound)
-				result = "success"
+			w.Header().Set("Cache-Control", "public, max-age=2592000")
+			http.Redirect(w, r, store.URL(pathname), http.StatusFound)
+			result = "success"
+			return
+		}
+	}
+
+	if params.IsEmpty() {
+		tag := `"` + img.Md5 + `"`
+		if matchesImageETag(r.Header.Values("If-None-Match"), tag) {
+			if err := storage.CheckObject(r.Context(), store, pathname); err != nil {
+				result = "not_found"
+				http.NotFound(w, r)
 				return
 			}
+			setImageHeaders(w.Header(), img.Mimetype, public, download)
+			w.Header().Set("ETag", tag)
+			w.WriteHeader(http.StatusNotModified)
+			result = "success"
+			return
 		}
+
+		body, err := storage.Open(r.Context(), store, pathname)
+		if err != nil {
+			result = "not_found"
+			http.NotFound(w, r)
+			return
+		}
+		defer func() {
+			if err := body.Close(); err != nil {
+				result = "error"
+			}
+		}()
+		setImageHeaders(w.Header(), img.Mimetype, public, download)
+		w.Header().Set("ETag", tag)
+		if _, err := io.Copy(w, body); err != nil {
+			// An error after the headers must not turn a truncated image into
+			// a successful cacheable response, even with chunked encoding.
+			panic(http.ErrAbortHandler)
+		}
+		result = "success"
+		return
 	}
 
 	data, err := store.Read(r.Context(), pathname)
@@ -146,23 +149,44 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-
-	processed := false
-	if !params.IsEmpty() {
-		data, processed = service.ProcessImageOnTheFly(data, img.Extension, params)
-	}
-
-	// Determine content type: use output format only when processing succeeded,
-	// otherwise the data may still be the original and the MIME must match.
+	data, processed := service.ProcessImageOnTheFly(data, img.Extension, params)
 	mimetype := img.Mimetype
 	if processed && params.Format != "" {
 		if ct := service.MimeTypeForFormat(params.Format); ct != "" {
 			mimetype = ct
 		}
 	}
+	setImageHeaders(w.Header(), mimetype, public, download)
+	if _, err := w.Write(data); err == nil {
+		result = "success"
+	}
+}
 
-	// Cache headers: 30 days
-	w.Header().Set("Content-Type", mimetype)
+func canServeImage(ctx context.Context, img *sqlc.Image, now time.Time) bool {
+	if img.ExpiresAt.Valid && !img.ExpiresAt.Time.After(now) {
+		return false
+	}
+	if isPublicImage(img) {
+		return true
+	}
+	userID, ok := ctx.Value(domain.ContextKeyUserID).(int64)
+	return ok && (img.UserID.Valid && img.UserID.Int64 == userID || ctx.Value(domain.ContextKeyRole) == domain.RoleAdmin)
+}
+
+func isPublicImage(img *sqlc.Image) bool {
+	return img.Permission == int16(domain.PermissionPublic) && (img.ModerationStatus == "approved" || img.ModerationStatus == "")
+}
+
+func publiclyCacheable(img *sqlc.Image) bool {
+	// A shared cache or direct URL could otherwise outlive the image.
+	return isPublicImage(img) && !img.ExpiresAt.Valid
+}
+
+func setImageHeaders(h http.Header, mimetype string, public, download bool) {
+	h.Set("Content-Type", mimetype)
+	if download {
+		h.Set("Content-Disposition", "attachment")
+	}
 	// SVG is an active document, not a passive image: served from the app
 	// origin it can run script against the console (stored XSS). The default
 	// group allows svg uploads and /i/ is same-origin with the console, so any
@@ -175,30 +199,48 @@ func (h *FileHandler) ServeImage(w http.ResponseWriter, r *http.Request) {
 	// stored users. Sandboxing removes the script execution that makes the XSS
 	// possible and leaves rendering untouched.
 	if isSVGMime(mimetype) {
-		w.Header().Set("Content-Security-Policy", "sandbox allow-same-origin")
+		h.Set("Content-Security-Policy", "sandbox allow-same-origin")
 	}
-	if download || img.Permission == int16(domain.PermissionPrivate) {
-		w.Header().Set("Cache-Control", "private, no-cache, no-store, must-revalidate")
-	} else {
-		w.Header().Set("Cache-Control", "public, max-age=2592000, s-maxage=60")
-	}
-	if params.IsEmpty() {
-		w.Header().Set("ETag", `"`+img.Md5+`"`)
-	}
+	setImageCacheControl(h, public)
+}
 
-	// Handle conditional request
-	if params.IsEmpty() {
-		if match := r.Header.Get("If-None-Match"); match != "" {
-			if strings.Contains(match, img.Md5) {
-				result = "success"
-				w.WriteHeader(http.StatusNotModified)
-				return
+func setImageCacheControl(h http.Header, public bool) {
+	if public {
+		h.Set("Cache-Control", "public, max-age=2592000, s-maxage=60")
+	} else {
+		h.Set("Cache-Control", "private, no-cache, no-store, must-revalidate")
+	}
+}
+
+// If-None-Match uses weak comparison. Match whole quoted tags, allowing
+// commas inside opaque tags and repeated header fields.
+func matchesImageETag(values []string, tag string) bool {
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "*" {
+			return true
+		}
+		for value != "" {
+			value = strings.TrimPrefix(value, "W/")
+			if !strings.HasPrefix(value, `"`) {
+				break
 			}
+			end := strings.IndexByte(value[1:], '"')
+			if end < 0 {
+				break
+			}
+			candidate := value[:end+2]
+			rest := strings.TrimSpace(value[end+2:])
+			if rest != "" && rest[0] != ',' {
+				break
+			}
+			if candidate == tag {
+				return true
+			}
+			value = strings.TrimSpace(strings.TrimPrefix(rest, ","))
 		}
 	}
-
-	result = "success"
-	w.Write(data)
+	return false
 }
 
 // parseProcessingParams extracts the file extension and image processing
@@ -277,59 +319,24 @@ func (h *FileHandler) ServeThumbnail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Permission check: if ALL images with this MD5 are private, check if user owns at least one
-	isPublic := false
-	for _, img := range images {
-		if img.Permission == int16(domain.PermissionPublic) {
-			isPublic = true
-			break
+	// A shared thumbnail needs at least one accessible, unexpired reference.
+	// Keep only those references for storage lookup and regeneration as well.
+	now := time.Now()
+	accessible := images[:0]
+	public := false
+	for i := range images {
+		if canServeImage(r.Context(), &images[i], now) {
+			public = public || publiclyCacheable(&images[i])
+			accessible = append(accessible, images[i])
 		}
 	}
-
-	if !isPublic {
-		userID, ok := r.Context().Value(domain.ContextKeyUserID).(int64)
-		role := domain.RoleUser
-		if rVal, rOk := r.Context().Value(domain.ContextKeyRole).(domain.UserRole); rOk {
-			role = rVal
-		}
-		if !ok {
-			result = "denied"
-			slog.Info("private thumbnail access denied",
-				"hash", md5Hash,
-				"path", r.URL.Path,
-				"authed", false,
-			)
-			http.NotFound(w, r)
-			return
-		}
-
-		ownsOne := false
-		for _, img := range images {
-			if img.UserID.Int64 == userID {
-				ownsOne = true
-				break
-			}
-		}
-		if !ownsOne && role != domain.RoleAdmin {
-			result = "denied"
-			slog.Info("private thumbnail access denied",
-				"hash", md5Hash,
-				"path", r.URL.Path,
-				"authed", true,
-				"request_user_id", userID,
-				"role", role,
-				"reason", "not_owner",
-			)
-			http.NotFound(w, r)
-			return
-		}
+	if len(accessible) == 0 {
+		result = "denied"
+		http.NotFound(w, r)
+		return
 	}
-
-	if !isPublic {
-		w.Header().Set("Cache-Control", "private, no-cache, no-store, must-revalidate")
-	} else {
-		w.Header().Set("Cache-Control", "public, max-age=2592000, s-maxage=60")
-	}
+	images = accessible
+	setImageCacheControl(w.Header(), public)
 
 	data, found := h.loadThumbnailFromStores(r.Context(), images, md5Hash)
 	if !found {

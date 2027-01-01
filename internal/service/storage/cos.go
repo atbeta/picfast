@@ -67,12 +67,20 @@ func (s *COSStorage) Write(ctx context.Context, path string, data []byte, conten
 }
 
 func (s *COSStorage) Read(ctx context.Context, path string) ([]byte, error) {
+	return readAndClose(s.Open(ctx, path))
+}
+
+func (s *COSStorage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
 	resp, err := s.client.Object.Get(ctx, path, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	return io.ReadAll(resp.Body)
+	return resp.Body, nil
+}
+
+func (s *COSStorage) CheckObject(ctx context.Context, path string) error {
+	_, err := s.client.Object.Head(ctx, path, nil)
+	return err
 }
 
 func (s *COSStorage) Delete(ctx context.Context, path string) error {

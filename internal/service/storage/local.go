@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,26 @@ func (s *LocalStorage) Read(ctx context.Context, path string) ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(fullPath)
+}
+
+func (s *LocalStorage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
+	fullPath, err := s.safePath(path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.Open(fullPath)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("not a regular file")
+	}
+	return file, nil
 }
 
 func (s *LocalStorage) Delete(ctx context.Context, path string) error {

@@ -20,7 +20,7 @@ type KodoStorage struct {
 	mac       *auth.Credentials
 	uploader  *qiniustorage.FormUploader
 	manager   *qiniustorage.BucketManager
-	deleteAPI *apis.Storage
+	objectAPI *apis.Storage
 	bucket    string
 	domain    string
 	private   bool
@@ -66,7 +66,7 @@ func NewKodoStorage(cfg json.RawMessage) (*KodoStorage, error) {
 		opts.Regions = region
 	}
 	return &KodoStorage{
-		deleteAPI: apis.NewStorage(&opts),
+		objectAPI: apis.NewStorage(&opts),
 		mac:       mac,
 		uploader:  qiniustorage.NewFormUploader(&qcfg),
 		manager:   qiniustorage.NewBucketManager(mac, &qcfg),
@@ -86,6 +86,10 @@ func (s *KodoStorage) Write(ctx context.Context, path string, data []byte, conte
 }
 
 func (s *KodoStorage) Read(ctx context.Context, path string) ([]byte, error) {
+	return readAndClose(s.Open(ctx, path))
+}
+
+func (s *KodoStorage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
 	resp, err := s.manager.Get(s.bucket, path, &qiniustorage.GetObjectInput{
 		Context:         ctx,
 		DownloadDomains: []string{s.domain},
@@ -94,13 +98,17 @@ func (s *KodoStorage) Read(ctx context.Context, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Close()
-	return io.ReadAll(resp)
+	return resp, nil
+}
+
+func (s *KodoStorage) CheckObject(ctx context.Context, path string) error {
+	_, err := s.objectAPI.StatObject(ctx, &apis.StatObjectRequest{Entry: s.bucket + ":" + path}, nil)
+	return err
 }
 
 func (s *KodoStorage) Delete(ctx context.Context, path string) error {
 	// BucketManager.Delete discards the caller's deadline.
-	_, err := s.deleteAPI.DeleteObject(ctx, &apis.DeleteObjectRequest{Entry: s.bucket + ":" + path}, nil)
+	_, err := s.objectAPI.DeleteObject(ctx, &apis.DeleteObjectRequest{Entry: s.bucket + ":" + path}, nil)
 	return err
 }
 

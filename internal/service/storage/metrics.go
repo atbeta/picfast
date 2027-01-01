@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"io"
 	"time"
 
 	picmetrics "github.com/atbeta/picfast/internal/metrics"
@@ -86,3 +88,48 @@ type storageError string
 func (e storageError) Error() string { return string(e) }
 
 const errUnhealthy = storageError("health check failed")
+
+// Preserve the WebDAV direct-link capability through the metrics wrapper.
+func (m *metricsStorage) HasPublicURL() bool {
+	s, ok := m.next.(interface{ HasPublicURL() bool })
+	return ok && s.HasPublicURL()
+}
+
+func (m *metricsStorage) CheckObject(ctx context.Context, path string) error {
+	start := time.Now()
+	err := CheckObject(ctx, m.next, path)
+	m.observe("stat", start, err)
+	return err
+}
+
+func (m *metricsStorage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
+	start := time.Now()
+	body, err := Open(ctx, m.next, path)
+	if err != nil {
+		m.observe("get", start, err)
+		return nil, err
+	}
+	return &observedReader{ReadCloser: body, store: m, start: start}, nil
+}
+
+// Include the transfer in get latency and report errors after the headers.
+type observedReader struct {
+	io.ReadCloser
+	store   *metricsStorage
+	start   time.Time
+	readErr error
+}
+
+func (r *observedReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if err != nil && err != io.EOF {
+		r.readErr = err
+	}
+	return n, err
+}
+
+func (r *observedReader) Close() error {
+	err := r.ReadCloser.Close()
+	r.store.observe("get", r.start, errors.Join(r.readErr, err))
+	return err
+}

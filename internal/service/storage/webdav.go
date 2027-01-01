@@ -75,6 +75,10 @@ func (s *WebDAVStorage) Write(ctx context.Context, path string, data []byte, con
 }
 
 func (s *WebDAVStorage) Read(ctx context.Context, path string) ([]byte, error) {
+	return readAndClose(s.Open(ctx, path))
+}
+
+func (s *WebDAVStorage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
 	req, err := s.newRequest(ctx, http.MethodGet, s.objectURL(path), nil)
 	if err != nil {
 		return nil, err
@@ -83,11 +87,31 @@ func (s *WebDAVStorage) Read(ctx context.Context, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_ = resp.Body.Close()
 		return nil, fmt.Errorf("webdav get failed: %s%s", resp.Status, webdavHintSuffix(http.MethodGet, resp.StatusCode))
 	}
-	return io.ReadAll(resp.Body)
+	return resp.Body, nil
+}
+
+func (s *WebDAVStorage) CheckObject(ctx context.Context, path string) error {
+	req, err := s.newRequest(ctx, http.MethodHead, s.objectURL(path), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
+		// Some DAV servers support GET but not HEAD.
+		return checkByOpening(ctx, s, path)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("webdav head failed: %s", resp.Status)
+	}
+	return nil
 }
 
 func (s *WebDAVStorage) Delete(ctx context.Context, path string) error {

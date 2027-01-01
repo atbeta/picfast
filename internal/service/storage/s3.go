@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -110,6 +111,10 @@ func (s *S3Storage) Write(ctx context.Context, path string, data []byte, content
 }
 
 func (s *S3Storage) Read(ctx context.Context, path string) ([]byte, error) {
+	return readAndClose(s.Open(ctx, path))
+}
+
+func (s *S3Storage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
 	resp, err := s.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(path),
@@ -118,16 +123,12 @@ func (s *S3Storage) Read(ctx context.Context, path string) ([]byte, error) {
 		slog.Error("s3 read failed", "bucket", s.bucket, "key", path, "error", err)
 		return nil, err
 	}
-	defer resp.Body.Close()
+	return resp.Body, nil
+}
 
-	buf := new(bytes.Buffer)
-	n, readErr := buf.ReadFrom(resp.Body)
-	if readErr != nil {
-		slog.Error("s3 read body failed", "bucket", s.bucket, "key", path, "error", readErr)
-		return nil, readErr
-	}
-	slog.Debug("s3 read completed", "bucket", s.bucket, "key", path, "bytes", n)
-	return buf.Bytes(), nil
+func (s *S3Storage) CheckObject(ctx context.Context, path string) error {
+	_, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(path)})
+	return err
 }
 
 func (s *S3Storage) Delete(ctx context.Context, path string) error {

@@ -66,12 +66,16 @@ func (s *OSSStorage) Write(ctx context.Context, path string, data []byte, conten
 }
 
 func (s *OSSStorage) Read(ctx context.Context, path string) ([]byte, error) {
-	body, err := s.bucket.GetObject(path)
-	if err != nil {
-		return nil, err
-	}
-	defer body.Close()
-	return io.ReadAll(body)
+	return readAndClose(s.Open(ctx, path))
+}
+
+func (s *OSSStorage) Open(ctx context.Context, path string) (io.ReadCloser, error) {
+	return s.bucket.GetObject(path, oss.WithContext(ctx))
+}
+
+func (s *OSSStorage) CheckObject(ctx context.Context, path string) error {
+	_, err := s.bucket.GetObjectMeta(path, oss.WithContext(ctx))
+	return err
 }
 
 func (s *OSSStorage) Delete(ctx context.Context, path string) error {
