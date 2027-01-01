@@ -16,6 +16,7 @@ import (
 	"github.com/atbeta/picfast/internal/handler"
 	"github.com/atbeta/picfast/internal/router"
 	"github.com/atbeta/picfast/internal/testutil"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 func buildSkinZip(t *testing.T, files map[string]string) *bytes.Buffer {
@@ -111,6 +112,25 @@ func TestSkinSetupRedirectsHomeWhenNoUsers(t *testing.T) {
 	}
 }
 
+func skinFallbackCount(t *testing.T, reason string) float64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() != "picfast_skin_fallbacks_total" {
+			continue
+		}
+		for _, m := range family.Metric {
+			if len(m.Label) == 1 && m.Label[0].GetValue() == reason {
+				return m.GetCounter().GetValue()
+			}
+		}
+	}
+	return 0
+}
+
 func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 	env, _, skinsDir := newSkinWebEnv(t)
 	group, _, user := env.seedSetup(t)
@@ -199,7 +219,15 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 	}
 
 	// Unimplemented route falls back to default skin.
+	before := skinFallbackCount(t, "unsupported_route")
 	rec = doReq(env.Router, newJSONReq(t, http.MethodGet, "/gallery", nil))
+	if skinFallbackCount(t, "unsupported_route") != before+1 {
+		t.Fatal("missing unsupported route metric")
+	}
+	preview := env.authReq(t, http.MethodGet, "/gallery?preview_skin=stained", nil, admin.ID, domain.RoleAdmin, group.ID)
+	if r := doReq(env.Router, preview); r.Header().Get("X-PicFast-Skin-Fallback") != "stained" || skinFallbackCount(t, "unsupported_route") != before+1 {
+		t.Fatal("preview must not affect live fallback count")
+	}
 	if rec.Header().Get("X-PicFast-Skin") != "default" || rec.Header().Get("X-PicFast-Skin-Fallback") != "stained" || !strings.Contains(rec.Body.String(), "default-marker") {
 		t.Fatalf("expected fallback to default on /gallery, headers=%v body=%s", rec.Header(), rec.Body.String())
 	}
@@ -248,7 +276,11 @@ func TestSkinDispatchFallbackPreviewAndOfficialExemptions(t *testing.T) {
 	if r := doReq(env.Router, actFuture); r.Code != http.StatusOK {
 		t.Fatalf("activate future skin status=%d body=%s", r.Code, r.Body.String())
 	}
+	before = skinFallbackCount(t, "incompatible")
 	fut := doReq(env.Router, newJSONReq(t, http.MethodGet, "/", nil))
+	if skinFallbackCount(t, "incompatible") != before+1 {
+		t.Fatal("missing incompatible skin metric")
+	}
 	if fut.Header().Get("X-PicFast-Skin") != "default" || fut.Header().Get("X-PicFast-Skin-Fallback") != "future-skin" {
 		t.Fatalf("incompatible skin should fall back to default, headers=%v", fut.Header())
 	}

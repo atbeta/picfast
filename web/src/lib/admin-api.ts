@@ -369,7 +369,24 @@ export interface MaintenanceSummaryStrategy {
   warning?: string
 }
 
+export interface JobBacklog {
+  queue: 'image_cleanup' | 'outbox' | 'webhook' | 'expired_images'
+  pending: number
+  due: number
+  retrying: number
+  oldest_seconds: number
+}
+
+export interface ConsistencyReport {
+  checked_at: string
+  errors: number
+  warnings: number
+  findings: { code: string; total: number; sample_ids: number[] }[]
+}
+
 export interface MaintenanceSummary {
+  backlog: JobBacklog[] | null
+  webhooks_enabled: boolean
   generated_at: string
   risks: MaintenanceRisk[]
   storage: { disk: DiskInfo; strategies: MaintenanceSummaryStrategy[] }
@@ -404,6 +421,11 @@ export interface BackupInfo {
 
 export async function getAdminObservabilitySummary(): Promise<AdminObservabilitySummary> {
   const res = await api.get<ApiResponse<AdminObservabilitySummary>>('/admin/observability/summary')
+  return res.data.data
+}
+
+export async function checkDataConsistency(): Promise<ConsistencyReport> {
+  const res = await api.post<ApiResponse<ConsistencyReport>>('/admin/maintenance/check-consistency')
   return res.data.data
 }
 

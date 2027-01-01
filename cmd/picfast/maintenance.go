@@ -30,6 +30,8 @@ func runMaintenanceCommand(ctx context.Context, args []string, stdout, stderr io
 	}
 
 	switch args[0] {
+	case "check-consistency":
+		return runConsistencyCheck(ctx, args[1:], stdout, stderr)
 	case "doctor":
 		return runMaintenanceDoctor(ctx, args[1:], stdout, stderr)
 	case "backup":
@@ -54,6 +56,7 @@ func runMaintenanceCommand(ctx context.Context, args []string, stdout, stderr io
 
 func printMaintenanceUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
+  picfast maintenance check-consistency [--json]
   picfast maintenance doctor [flags]
   picfast maintenance backup [flags]
   picfast maintenance inspect <backup.tar|backup.tar.gz> [flags]
@@ -62,12 +65,63 @@ func printMaintenanceUsage(w io.Writer) {
   picfast maintenance recalc-phash [flags]
 
 Commands:
+  check-consistency   Check counters and image relationships without writing data
   doctor              Verify image objects and thumbnails without changing data
   backup              Create a versioned backup archive
   inspect             Validate backup manifest and checksums
   restore             Restore a backup archive after guarded preflight checks
   repair-thumbnails   Rebuild missing or legacy-only thumbnails into image storage
   recalc-phash        Recompute perceptual hashes for images missing one`)
+}
+
+func runConsistencyCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("picfast maintenance check-consistency", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "write the report as JSON")
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 0 {
+		_, _ = fmt.Fprintln(stderr, "check-consistency takes no positional arguments")
+		return 2
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "failed to load config:", err)
+		return 1
+	}
+	pool, err := pgxpool.New(ctx, cfg.Database.URL)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "failed to configure database:", err)
+		return 1
+	}
+	defer pool.Close()
+	report, err := maintenance.CheckConsistency(ctx, pool)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "consistency check failed:", err)
+		return 1
+	}
+	if *asJSON {
+		if !writeJSONResult(stdout, stderr, report) {
+			return 1
+		}
+	} else {
+		buf := fmt.Appendf(nil, "Consistency check at %s. Errors %d, warnings %d\n", report.CheckedAt.Format(time.RFC3339), report.Errors, report.Warnings)
+		for _, finding := range report.Findings {
+			buf = fmt.Appendf(buf, "%s  count=%d  sample_ids=%v\n", finding.Code, finding.Total, finding.SampleIds)
+		}
+		if _, err := stdout.Write(buf); err != nil {
+			_, _ = fmt.Fprintln(stderr, "failed to write consistency report:", err)
+			return 1
+		}
+	}
+	if report.Errors > 0 {
+		return 3
+	}
+	return 0
 }
 
 func runMaintenanceDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {

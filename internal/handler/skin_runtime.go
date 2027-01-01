@@ -18,6 +18,7 @@ import (
 
 	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/domain"
+	picmetrics "github.com/atbeta/picfast/internal/metrics"
 	"github.com/atbeta/picfast/internal/skin"
 	"github.com/atbeta/picfast/internal/sqlc"
 )
@@ -238,25 +239,29 @@ func RouteTypeFromPath(path string) string {
 	return ""
 }
 
-func (s *SkinRuntime) resolveSkin(r *http.Request, routeType string) (*skin.Manifest, string, []string) {
+func (s *SkinRuntime) resolveSkin(r *http.Request, routeType string) (*skin.Manifest, string, []string, string) {
 	requested := s.activeSkinID(r)
 	var externalRoutes []string
+	reason := "unavailable"
 	if m := s.loadManifest(requested); m != nil {
 		if ok, _ := m.Compatible(); ok {
 			if m.SupportsRoute(routeType) {
-				return m, requested, nil
+				return m, requested, nil, ""
 			}
 			externalRoutes = m.Routes
+			reason = "unsupported_route"
+		} else {
+			reason = "incompatible"
 		}
 	}
 	if requested != skin.DefaultSkinID {
 		if d := s.loadManifest(skin.DefaultSkinID); d != nil && d.SupportsRoute(routeType) {
 			if ok, _ := d.Compatible(); ok {
-				return d, requested, externalRoutes
+				return d, requested, externalRoutes, reason
 			}
 		}
 	}
-	return nil, requested, nil
+	return nil, requested, nil, reason
 }
 
 func (s *SkinRuntime) ListSkins() []map[string]any {
@@ -517,7 +522,10 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(ctx)
 	}
 
-	m, requestedID, externalRoutes := s.resolveSkin(r, routeType)
+	m, requestedID, externalRoutes, reason := s.resolveSkin(r, routeType)
+	if !previewOK && reason != "" {
+		picmetrics.ObserveSkinFallback(reason)
+	}
 	if m == nil {
 		if s.fallback != nil {
 			s.fallback.ServeHTTP(w, r)
@@ -529,6 +537,9 @@ func (s *SkinRuntime) ServePage(w http.ResponseWriter, r *http.Request) {
 
 	raw, err := os.ReadFile(filepath.Join(m.Dir, m.Entry))
 	if err != nil || len(raw) == 0 || len(raw) > 5<<20 {
+		if !previewOK && reason == "" {
+			picmetrics.ObserveSkinFallback("entry_error")
+		}
 		if s.fallback != nil {
 			s.fallback.ServeHTTP(w, r)
 			return

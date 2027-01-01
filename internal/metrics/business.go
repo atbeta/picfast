@@ -14,6 +14,10 @@ import (
 const ReasonNone = "none"
 
 var (
+	skinFallbacks = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "picfast_skin_fallbacks_total",
+		Help: "Non-preview page requests that could not use the configured skin.",
+	}, []string{"reason"})
 	uploadsTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "picfast_uploads_total",
@@ -154,6 +158,10 @@ var (
 		[]string{"mode", "action", "result"},
 	)
 )
+
+func ObserveSkinFallback(reason string) {
+	skinFallbacks.WithLabelValues(reason).Inc()
+}
 
 func ObserveUpload(source, result, reason string, bytes int64, duration time.Duration) {
 	reason = normalizeReason(reason)

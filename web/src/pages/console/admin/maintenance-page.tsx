@@ -1,16 +1,23 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { 
   ShieldCheck, AlertTriangle, Info, CheckCircle2, HardDrive, 
   Clock, XCircle, Layers, Activity, Image, Wrench, 
   Cloud, Server, CloudRain, Loader2, BookOpen 
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { getMaintenanceSummary, cleanupExpiredImages, recalcPHash, type MaintenanceSummary, type MaintenanceRisk, type MaintenanceSummaryStrategy } from '../../../lib/admin-api'
+import { checkDataConsistency, getMaintenanceSummary, cleanupExpiredImages, recalcPHash, type MaintenanceSummary, type MaintenanceRisk, type MaintenanceSummaryStrategy } from '../../../lib/admin-api'
 import { extractErrorMessage } from '../../../lib/error-handler'
 import { LoadingState } from '@/components/page-states'
 import { Button } from '@/components/ui/button'
+
+function formatAge(seconds: number, locale: string) {
+  const [scale, unit] = seconds >= 86400 ? [86400, 'day'] : seconds >= 3600 ? [3600, 'hour']
+    : seconds >= 60 ? [60, 'minute'] : [1, 'second']
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }).format(seconds / scale)
+}
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B'
@@ -90,6 +97,7 @@ export function MaintenancePage() {
     refetchInterval: 30000,
   })
 
+  const check = useMutation({ mutationFn: checkDataConsistency, retry: false })
   const [cleaning, setCleaning] = useState(false)
   const handleCleanup = async () => {
     setCleaning(true)
@@ -126,7 +134,19 @@ export function MaintenancePage() {
     </div>
   )
 
-  const risks = data.risks ?? []
+  const report = check.data
+  const checkError = check.isError
+    ? t(isAxiosError(check.error) && check.error.response?.status === 409 ? 'admin.diagnostics.busy' : 'admin.diagnostics.failed')
+    : ''
+  const result = report?.findings.length
+    ? t('admin.diagnostics.result', { errors: report.errors, warnings: report.warnings })
+    : t('admin.diagnostics.clean')
+  const risks = [...(data.risks ?? [])]
+  if (!data.backlog) risks.push({ level: 'warn', code: 'backlog', message: t('admin.diagnostics.unavailable') })
+  if (checkError) risks.push({ level: 'warn', code: 'check_failed', message: checkError })
+  if (report?.findings.length) {
+    risks.push({ level: report.errors ? 'error' : 'warn', code: 'consistency', message: result })
+  }
   const errorCount = risks.filter((r: MaintenanceRisk) => r.level === 'error').length
   const warnCount = risks.filter((r: MaintenanceRisk) => r.level === 'warn').length
   const statusIcon = errorCount > 0 ? <XCircle className="size-8 text-red-500" />
@@ -154,7 +174,7 @@ export function MaintenancePage() {
         <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
           {statusIcon}
           <div>
-            <p className="text-sm font-semibold">{errorCount > 0 ? `${errorCount} 个错误` : warnCount > 0 ? `${warnCount} 个提醒` : '系统正常'}</p>
+            <p className="text-sm font-semibold">{errorCount > 0 ? t('admin.diagnostics.errors', { total: errorCount }) : warnCount > 0 ? t('admin.diagnostics.warnings', { total: warnCount }) : t('admin.diagnostics.healthy')}</p>
             <p className="text-xs text-muted-foreground">{new Date(data.generated_at).toLocaleString()}</p>
           </div>
         </div>
@@ -196,6 +216,73 @@ export function MaintenancePage() {
         </div>
       </div>
 
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <section className="min-w-0 rounded-xl border bg-card p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Layers className="size-4" />{t('admin.diagnostics.queues')}
+          </h2>
+          {data.backlog ? (
+            <>
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full whitespace-nowrap text-right text-xs tabular-nums">
+                  <thead className="text-muted-foreground">
+                    <tr>
+                      {(['queue', 'pending', 'due', 'retrying', 'oldest'] as const).map(field => (
+                        <th key={field} className="py-2 pl-3 font-medium first:pl-0 first:text-left">{t(`admin.diagnostics.${field}`)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.backlog.map(row => (
+                      <tr className="border-t" key={row.queue}>
+                        <th className="py-2 text-left font-medium">{t(`admin.diagnostics.${row.queue}`)}</th>
+                        <td>{row.pending}</td>
+                        <td>{row.due}</td>
+                        <td>{row.queue === 'image_cleanup' || row.queue === 'webhook' ? row.retrying : '—'}</td>
+                        <td>{row.pending ? formatAge(row.oldest_seconds, i18n.language) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {!data.webhooks_enabled && <p className="mt-2 text-xs text-muted-foreground">{t('admin.diagnostics.paused')}</p>}
+            </>
+          ) : <p className="mt-3 text-sm text-amber-600">{t('admin.diagnostics.unavailable')}</p>}
+        </section>
+        <section className="min-w-0 rounded-xl border bg-card p-5 shadow-sm" data-testid="consistency">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <ShieldCheck className="size-4" />{t('admin.diagnostics.title')}
+            </h2>
+            <Button size="sm" variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
+              {check.isPending && <Loader2 className="size-4 animate-spin" />}
+              {t(check.isPending ? 'admin.diagnostics.running' : 'admin.diagnostics.run')}
+            </Button>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">{t('admin.diagnostics.description')}</p>
+          <div aria-live="polite">
+            {checkError && <p className="mt-3 text-sm text-amber-600">{checkError}</p>}
+            {report && (
+              <>
+                <p className="mt-4 text-xs text-muted-foreground">{new Date(report.checked_at).toLocaleString(i18n.language)}</p>
+                <p className="my-2 text-sm font-medium">{result}</p>
+                <ul className="divide-y">
+                  {report.findings.map(finding => (
+                    <li key={finding.code} className="py-2 text-xs">
+                      <div className="flex justify-between gap-2">
+                        <span>{t(`admin.diagnostics.${finding.code}`, { defaultValue: finding.code })}</span>
+                        <strong className={finding.code === 'legacy_image' ? 'text-amber-600' : 'text-destructive'}>{finding.total}</strong>
+                      </div>
+                      <p className="mt-1 font-mono text-muted-foreground">{finding.sample_ids.join(', ')}</p>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </section>
+      </div>
+
       {/* Health & Risks Panel */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-3">
@@ -204,8 +291,7 @@ export function MaintenancePage() {
             {risks.length === 0 ? (
                <div className="p-6 flex flex-col items-center justify-center h-full text-center bg-green-500/5">
                  <CheckCircle2 className="size-8 text-green-500 mb-2" />
-                 <p className="text-sm font-medium">未发现明显系统风险</p>
-                 <p className="text-xs text-muted-foreground mt-1">各项服务运行正常</p>
+                 <p className="text-sm font-medium">{t('admin.diagnostics.healthy')}</p>
                </div>
             ) : (
                <div className="divide-y">

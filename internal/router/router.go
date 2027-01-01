@@ -562,6 +562,7 @@ func New(
 			r.Get("/audit-logs", adminAuditHandler.List)
 			r.Get("/observability/summary", adminObservabilityHandler.Summary)
 			r.Get("/maintenance/summary", adminMaintenanceHandler.Summary)
+			r.Post("/maintenance/check-consistency", adminMaintenanceHandler.CheckConsistency)
 			r.Post("/maintenance/cleanup-expired", adminMaintenanceHandler.CleanupExpired)
 			r.Post("/maintenance/recalc-phash", adminMaintenanceHandler.RecalcPHash)
 

@@ -22,6 +22,7 @@ import (
 	"github.com/atbeta/picfast/internal/clientip"
 	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/handler"
+	picmetrics "github.com/atbeta/picfast/internal/metrics"
 	"github.com/atbeta/picfast/internal/router"
 	"github.com/atbeta/picfast/internal/service"
 	mailservice "github.com/atbeta/picfast/internal/service/mail"
@@ -29,6 +30,7 @@ import (
 	"github.com/atbeta/picfast/internal/sqlc"
 	"github.com/atbeta/picfast/migrations"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -127,6 +129,7 @@ func main() {
 
 	var metricsSrv *http.Server
 	if cfg.Server.MetricsEnabled {
+		prometheus.MustRegister(picmetrics.NewBacklogCollector(queries))
 		metricsMux := http.NewServeMux()
 		metricsMux.Handle("/metrics", promhttp.Handler())
 

@@ -7,6 +7,27 @@ PicFast maintenance covers two related needs for private deployments:
 
 The first implementation should be small, but the format and service boundaries must be versioned so future features can evolve without replacing the foundation.
 
+## Database consistency checks
+
+Run `picfast maintenance check-consistency` or add `--json` for scheduled checks. The admin maintenance page runs the same check on demand via `POST /api/v1/admin/maintenance/check-consistency`. The API allows up to 30 seconds. Schedule the CLI during quieter periods for large databases. Automatic dashboard refreshes and metrics scrapes never run this scan.
+
+The check reads one database snapshot and holds a transaction-level advisory lock shared by the CLI and API. It does not repair data or read files. Use `maintenance doctor` to check the files themselves.
+
+| Finding | Sample IDs | Condition |
+| --- | --- | --- |
+| `user_image_count`, `user_album_count` | User | Stored total differs from the number of owned images or albums |
+| `album_image_count` | Album | Stored total differs from album membership |
+| `image_album_owner` | Image | Image and album owners differ |
+| `image_moderation` | Image | Pending review missing, multiple reviews, or review status mismatch |
+| `legacy_image` | Image | No stored object link, including ambiguous paths left by migration 040 |
+| `image_object` | Image | Linked object is not ready or strategy, key, hashes or size differ |
+| `unreferenced_object` | Object | Ready object has no image references |
+| `missing_cleanup` | Object | Writing or deleting object lacks a recovery or cleanup job |
+
+Each finding includes the total and up to ten IDs. A single record may appear in several categories. Only `legacy_image` counts as a warning. Investigate the path and ownership before making changes.
+
+The CLI exits with 0 for a clean or warnings-only report, 3 for consistency errors, 2 for invalid arguments and 1 for an execution failure, including a running check. The API returns 200 for completed reports, 409 for concurrent checks and 504 for timeouts.
+
 ## Goals
 
 - Support same-version disaster recovery first.

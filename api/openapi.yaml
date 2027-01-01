@@ -1962,6 +1962,58 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/maintenance/summary:
+    get:
+      tags: [admin]
+      summary: Get maintenance status and background job backlog
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MaintenanceSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/maintenance/check-consistency:
+    post:
+      tags: [admin]
+      summary: Run a read-only consistency check across the database
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ConsistencyReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          description: Database check failed
+        "504":
+          description: Database check timed out
+
   /admin/observability/summary:
     get:
       tags: [admin]
@@ -3281,6 +3333,75 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/AuditLogItem"
+
+    MaintenanceSummary:
+      type: object
+      required: [generated_at, webhooks_enabled, backlog]
+      properties:
+        generated_at: { type: string, format: date-time }
+        webhooks_enabled: { type: boolean }
+        backlog:
+          type: array
+          nullable: true
+          description: Null when the queue query failed. Counts include paused queues.
+          items:
+            type: object
+            required: [queue, pending, due, retrying, oldest_seconds]
+            properties:
+              queue:
+                type: string
+                enum: [image_cleanup, outbox, webhook, expired_images]
+              pending: { type: integer, format: int64 }
+              due: { type: integer, format: int64 }
+              retrying: { type: integer, format: int64 }
+              oldest_seconds: { type: integer, format: int64 }
+        risks:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              level: { type: string, enum: [error, warn, info] }
+              code: { type: string }
+              message: { type: string }
+              count: { type: integer, format: int64 }
+        storage: { type: object }
+        usage: { type: object }
+        backup: { type: object }
+        database:
+          type: array
+          nullable: true
+          items: { type: object }
+        phash_coverage: { type: object }
+        thumbnails: { type: object }
+
+    ConsistencyReport:
+      type: object
+      required: [checked_at, errors, warnings, findings]
+      properties:
+        checked_at: { type: string, format: date-time }
+        errors:
+          type: integer
+          format: int64
+          description: Total violations excluding unlinked legacy images. A record can fail multiple checks.
+        warnings:
+          type: integer
+          format: int64
+          description: Legacy images without a stored object.
+        findings:
+          type: array
+          items:
+            type: object
+            required: [code, total, sample_ids]
+            properties:
+              code:
+                type: string
+                enum: [user_image_count, user_album_count, album_image_count, image_album_owner, image_moderation, legacy_image, image_object, unreferenced_object, missing_cleanup]
+              total: { type: integer, format: int64 }
+              sample_ids:
+                type: array
+                maxItems: 10
+                items: { type: integer, format: int64 }
 
     ObservabilitySummary:
       type: object

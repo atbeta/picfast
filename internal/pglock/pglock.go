@@ -39,6 +39,8 @@ const (
 	// guest group, default storage strategy, admin user) so several instances
 	// starting against the same fresh database cannot seed duplicates.
 	KeyBootstrapDefaults int64 = 727004
+	// Keys 727005 through 727007 coordinate upload and cleanup operations.
+	KeyConsistencyCheck int64 = 727008
 )
 
 const unlockTimeout = 5 * time.Second

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/pglock"
 	"github.com/atbeta/picfast/internal/service"
+	"github.com/atbeta/picfast/internal/service/maintenance"
 	"github.com/atbeta/picfast/internal/sqlc"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -50,7 +52,14 @@ func (h *AdminMaintenanceHandler) Summary(w http.ResponseWriter, r *http.Request
 		strategies = []map[string]any{}
 	}
 
-	risks := h.collectRisks(ctx, usage, strategies)
+	backlogCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	backlog, err := h.db.GetJobBacklog(backlogCtx)
+	cancel()
+	if err != nil {
+		slog.Warn("maintenance backlog query failed", "error", err)
+		backlog = nil
+	}
+	risks := h.collectRisks(backlog, usage, strategies)
 	di := diskInfo(h.cfg)
 	backupInfo := h.backupInfo()
 	dbTables := h.tableStats(ctx)
@@ -58,8 +67,10 @@ func (h *AdminMaintenanceHandler) Summary(w http.ResponseWriter, r *http.Request
 	thumbnailStats := h.thumbnailStats()
 
 	resp := map[string]any{
-		"generated_at": time.Now().UTC(),
-		"risks":        risks,
+		"generated_at":     time.Now().UTC(),
+		"risks":            risks,
+		"backlog":          backlog,
+		"webhooks_enabled": h.cfg.Webhook.Enabled,
 		"storage": map[string]any{
 			"disk":       di,
 			"strategies": strategies,
@@ -75,7 +86,7 @@ func (h *AdminMaintenanceHandler) Summary(w http.ResponseWriter, r *http.Request
 	Success(w, resp)
 }
 
-func (h *AdminMaintenanceHandler) collectRisks(ctx context.Context, usage map[string]any, strategies []map[string]any) []map[string]any {
+func (h *AdminMaintenanceHandler) collectRisks(backlog []sqlc.GetJobBacklogRow, usage map[string]any, strategies []map[string]any) []map[string]any {
 	var risks []map[string]any
 
 	// Check JWT secret
@@ -117,8 +128,13 @@ func (h *AdminMaintenanceHandler) collectRisks(ctx context.Context, usage map[st
 	}
 
 	// Check expired images
-	expired, err := h.db.CountExpiredImages(ctx)
-	if err == nil && expired > 0 {
+	var expired int64
+	for _, row := range backlog {
+		if row.Queue == "expired_images" {
+			expired = row.Pending
+		}
+	}
+	if expired > 0 {
 		risks = append(risks, map[string]any{
 			"level":   "info",
 			"code":    "expired_images",
@@ -246,6 +262,23 @@ func (h *AdminMaintenanceHandler) thumbnailStats() map[string]any {
 		}
 	}
 	return map[string]any{"on_disk": onDisk, "dir": thumbDir}
+}
+
+func (h *AdminMaintenanceHandler) CheckConsistency(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	report, err := maintenance.CheckConsistency(ctx, h.pool)
+	switch {
+	case errors.Is(err, maintenance.ErrCheckInProgress):
+		Fail(w, http.StatusConflict, err.Error())
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		Fail(w, http.StatusGatewayTimeout, "consistency check timed out")
+	case err != nil:
+		slog.Warn("consistency check failed", "error", err)
+		Fail(w, http.StatusInternalServerError, "failed to check data consistency")
+	default:
+		Success(w, report)
+	}
 }
 
 func (h *AdminMaintenanceHandler) CleanupExpired(w http.ResponseWriter, r *http.Request) {
