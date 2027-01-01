@@ -10,6 +10,7 @@ import (
 	"github.com/atbeta/picfast/internal/config"
 	"github.com/atbeta/picfast/internal/domain"
 	"github.com/atbeta/picfast/internal/sqlc"
+	"github.com/atbeta/picfast/migrations"
 )
 
 func TestAdminSettingsEmailVerificationState(t *testing.T) {
@@ -310,6 +311,37 @@ func TestAdminSettingsPersistThemeConfig(t *testing.T) {
 	}
 	if persisted["custom_css"] != ".pf-custom { color: var(--primary); }" {
 		t.Fatalf("persisted theme custom_css = %v", persisted["custom_css"])
+	}
+}
+
+func TestPersonalizationRollbackPreservesLegacyTheme(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := t.Context()
+	tx, err := env.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	const original = `{"skin":"pop","mode":"dark","accent_color":"#abc","custom_css":"body{}","ambient_color":false}`
+	_, err = tx.Exec(ctx, `INSERT INTO site_settings(id, app_name, app_url, theme_config)
+		VALUES (1, 'Legacy', '', $1::jsonb || '{"skin_settings":{"pop":{"confetti":false}},
+			"font_family":"serif","border_radius":"1rem","content_width":"wide","density":"compact","motion":"none"}'::jsonb)
+		ON CONFLICT (id) DO UPDATE SET theme_config = EXCLUDED.theme_config`, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"043_add_experience_config.down.sql", "042_add_interface_config.down.sql", "041_add_site_branding.down.sql"} {
+		raw, err := migrations.FS.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var matches bool
+	if err := tx.QueryRow(ctx, "SELECT theme_config = $1::jsonb FROM site_settings WHERE id = 1", original).Scan(&matches); err != nil || !matches {
+		t.Fatalf("expected only legacy theme settings after rollback, matches=%v err=%v", matches, err)
 	}
 }
 
