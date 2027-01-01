@@ -175,6 +175,8 @@ All methods use same-origin cookie auth and localStorage `token`/`refresh_token`
   - `pf.tags.create({ name, type? })` (`type` defaults `'user'`), `pf.tags.forImage(imageId)` -> `Tag[]`, `pf.tags.addToImage(imageId, tagId)`, `pf.tags.removeFromImage(imageId, tagId)`. (There is NO tag rename/delete endpoint in user API.)
   - `pf.strategies.list()` -> `Array<{ id, name, strategy_type }>` for current member's available upload strategies. (Endpoint is `/api/v1/strategies`, NOT `/admin/strategies`.)
 
+For Kit v1 servers with `pf.gallery`, create one `const load = pf.gallery.createLoader(48)` per gallery. Call `await load(filters, page)` and ignore a null result from a superseded request. Render the returned `data.items` and use `page` and `pages` for navigation. Clear selections when `scope` changes. Filter changes reset pagination. Subscribe via `pf.gallery.onChange(kind => ...)` to refresh after an upload batch or successful `pf.images` mutation. Unsubscribe when the view is destroyed. For older Kit v1 servers, feature-detect this module and keep a fallback using `pf.images.list`.
+
 To list images by a tag from URL query (e.g. `/gallery?tag_ids=12` or `/gallery?tag_ids=12,15`): parse with `new URLSearchParams(location.search).get('tag_ids')`, convert to `number[]` or pass CSV string to `pf.images.list({ tag_ids })`.
 
 ### Layout, navigation & chrome checklist (avoid these common regressions)

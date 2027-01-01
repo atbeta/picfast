@@ -106,6 +106,18 @@ export interface KitStrategy {
   strategy_type: string
 }
 
+export interface KitImageQuery {
+  page?: number
+  page_size?: number
+  album_id?: number
+  keyword?: string
+  extension?: string
+  permission?: number
+  tag_ids?: number[] | string
+  date_from?: string
+  date_to?: string
+}
+
 export interface PicFastKit {
   version: number
   boot: KitBoot
@@ -126,18 +138,16 @@ export interface PicFastKit {
   localURL: (url: string) => string
   imageSrc: (imageOrUrl: unknown) => string
   thumbSrc: (imageOrUrl: unknown) => string
+  gallery: {
+    query: (filters: KitImageQuery, size: number, page?: number) => { params: KitImageQuery; filterKey: string; scope: string }
+    pageCount: (data: Pick<KitPaginated<unknown>, 'total' | 'total_pages'>, size: number) => number
+    createLoader: (size: number) => (filters: KitImageQuery, page?: number) => Promise<{
+      data: KitPaginated<KitImageListItem>; page: number; pages: number; scope: string
+    } | null>
+    onChange: (fn: (kind: 'upload' | 'remove' | 'update' | 'batchMove' | 'batchRemove') => void) => () => void
+  }
   images: {
-    list: (params?: {
-      page?: number
-      page_size?: number
-      album_id?: number
-      keyword?: string
-      extension?: string
-      permission?: number
-      tag_ids?: number[] | string
-      date_from?: string
-      date_to?: string
-    }) => Promise<KitPaginated<KitImageListItem>>
+    list: (params?: KitImageQuery) => Promise<KitPaginated<KitImageListItem>>
     get: (key: string) => Promise<KitImageResponse>
     publicGet: (key: string) => Promise<KitImageResponse>
     update: (key: string, patch: { permission?: number; album_id?: number | null }) => Promise<KitImageResponse>

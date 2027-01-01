@@ -167,6 +167,14 @@ font-src 'self' data:; connect-src 'self' ...; object-src 'none'; frame-ancestor
 - 标签 `pf.tags`：`list()`（**返回普通数组 `Tag[]`，不是分页对象**，元素 `{ id, name, type, ... }`）、`create({ name, type? })`、`forImage(imageId)`、`addToImage(imageId, tagId)`、`removeFromImage(imageId, tagId)`。用户侧没有标签重命名/删除接口。
 - 存储策略 `pf.strategies`：`list()` -> `GET /api/v1/strategies`（当前成员可用上传策略，返回 `[{ id, name, strategy_type }]`）。
 
+### 图库状态
+
+Kit v1 的可选模块 `pf.gallery` 不依赖前端框架。兼容较早版本时请先检测 `pf.gallery` 是否存在。官方独立皮肤通过 `cd web && pnpm sync:menus` 同步同一份分页代码，仍可在旧版 Kit 上运行。
+
+- 每个图库只创建一次 `const load = pf.gallery.createLoader(48)`。调用 `await load(filters, page)` 得到 `{ data, page, pages, scope }`。筛选变更回到第一页。删除后当前页超出范围会重新加载最后一页。被后续请求取代的响应或错误返回 `null`，调用方应跳过渲染。当前请求失败时可以用原参数重试。
+- 已有请求缓存时，`pf.gallery.query(filters, pageSize, page)` 返回请求参数 `params`、筛选和每页数量对应的 `filterKey`、包含页码的 `scope`。用 `scope` 限定当前页选择，用 `pf.gallery.pageCount(data, pageSize)` 计算总页数。每页数量范围为 1 到 100，默认 20。
+- `pf.gallery.onChange(callback)` 监听当前文档内的 `upload`、`update`、`remove`、`batchMove`、`batchRemove`。每批上传结束且至少成功一张时通知一次。更新和删除需要调用 `pf.images` 对应的方法，直接调用 `pf.api` 不触发通知。销毁视图时调用返回的取消订阅函数。
+
 ### 上传
 `pf.upload(files, options): handle` — `files` 支持 `File[]`、`FileList` 或单个 `File`。
 

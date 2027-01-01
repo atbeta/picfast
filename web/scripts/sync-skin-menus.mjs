@@ -4,13 +4,17 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const root = fileURLToPath(new URL('../official-skins/', import.meta.url))
+// Bundle the same DOM-free model for installations predating pf.gallery.
+const kit = fs.readFileSync(new URL('../../internal/skin/kit/v1.js', import.meta.url), 'utf8')
+const model = kit.match(/  \/\/ BEGIN shared gallery model\n([\s\S]*?)  \/\/ END shared gallery model/)
+if (!model) throw new Error('Missing Kit gallery model')
 const blocks = [
   ['account menu', 'account-menu.js'],
   ['gallery pager', 'gallery-pager.js'],
 ].map(([name, file]) => ({
   start: '  // BEGIN shared ' + name,
   end: '  // END shared ' + name,
-  source: fs.readFileSync(new URL(file, import.meta.url), 'utf8')
+  source: ((file === 'gallery-pager.js' ? model[1].replace(/^  /gm, '') + '\n' : '') + fs.readFileSync(new URL(file, import.meta.url), 'utf8'))
     .trimEnd().split('\n').map((line) => line ? '  ' + line : '').join('\n'),
 }))
 for (const entry of fs.readdirSync(root, { withFileTypes: true })) {

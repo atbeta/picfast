@@ -60,16 +60,6 @@ export function GalleryPage() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const advancedCount = [extension, from, to].filter(Boolean).length
-  const filterKey = JSON.stringify([albumId, tagIdsParam, extension, from, to])
-  const [pageState, setPageState] = useState<{ value: number; forKey: string }>({ value: 1, forKey: filterKey })
-  const page = pageState.forKey === filterKey ? pageState.value : 1
-  const setPage = (updater: number | ((prev: number) => number)) => {
-    setPageState((prev) => {
-      const cur = prev.forKey === filterKey ? prev.value : 1
-      return { value: typeof updater === 'function' ? updater(cur) : updater, forKey: filterKey }
-    })
-  }
-
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [permFilter, setPermFilter] = useState<'all' | '1' | '0'>('all')
@@ -103,27 +93,35 @@ export function GalleryPage() {
     queryFn: () => kit.tags.list(),
   })
 
-  const queryKey = ['skin-images', page, pageSize, filterKey, keyword, permFilter, queue.completedVersion]
+  const filters = {
+    album_id: albumId || undefined,
+    keyword: keyword || undefined,
+    extension: extension || undefined,
+    // The API uses inclusive RFC3339 bounds. Interpret calendar dates in the user's time zone.
+    date_from: from ? new Date(from + 'T00:00:00').toISOString() : undefined,
+    date_to: to ? new Date(to + 'T23:59:59').toISOString().replace('.000Z', '.999999Z') : undefined,
+    permission: permFilter === 'all' ? undefined : Number(permFilter),
+    tag_ids: tagIds.length ? tagIds : undefined,
+  }
+  // React Query owns caching and concurrent requests. Use Kit scopes for
+  // pagination and selection so an old filter cannot restore a stale page.
+  const [pageState, setPageState] = useState({ value: 1, forKey: '' })
+  const request = kit.gallery.query(filters, pageSize, pageState.value)
+  const filterKey = JSON.stringify([request.filterKey, queue.completedVersion])
+  const page = pageState.forKey === filterKey ? pageState.value : 1
+  const setPage = (value: number) => setPageState({ value, forKey: filterKey })
+  if (pageState.forKey !== filterKey) setPage(1)
+
+  const scope = JSON.stringify([request.scope, queue.completedVersion])
   const { data, isLoading, isError, refetch } = useQuery<ImagePageData>({
-    queryKey,
-    queryFn: () =>
-      kit.images.list({
-        page,
-        page_size: pageSize,
-        album_id: albumId || undefined,
-        keyword: keyword || undefined,
-        extension: extension || undefined,
-        // The API uses inclusive RFC3339 bounds. Interpret calendar dates in the user's time zone.
-        date_from: from ? new Date(from + 'T00:00:00').toISOString() : undefined,
-        date_to: to ? new Date(to + 'T23:59:59').toISOString().replace('.000Z', '.999999Z') : undefined,
-        permission: permFilter === 'all' ? undefined : Number(permFilter),
-        tag_ids: tagIds.length ? tagIds : undefined,
-      }) as Promise<ImagePageData>,
+    queryKey: ['skin-images', scope],
+    queryFn: () => kit.images.list(request.params) as Promise<ImagePageData>,
   })
+  const totalPages = data ? kit.gallery.pageCount(data, pageSize) : 1
+  if (data && page > totalPages) setPage(totalPages)
 
   const items = useMemo(() => data?.items ?? [], [data])
   // Reset synchronously so no action can target a previous page, including after back navigation.
-  const scope = JSON.stringify(queryKey)
   const [selectionScope, setSelectionScope] = useState(scope)
   const [selected, setSelected] = useState(new Set<string>())
   if (scope !== selectionScope) {
@@ -132,7 +130,6 @@ export function GalleryPage() {
   }
   const chosen = items.filter((image) => selected.has(image.key))
   const allSelected = items.length > 0 && chosen.length === items.length
-  const totalPages = data ? (data.total_pages > 0 ? data.total_pages : Math.max(1, Math.ceil(data.total / pageSize))) : 1
   const uploadingPlaceholders = useMemo(
     () => queue.items.filter((it) => it.status !== 'done' && it.status !== 'error').slice(0, viewMode === 'compact' ? 12 : 8),
     [queue.items, viewMode],
@@ -349,7 +346,6 @@ export function GalleryPage() {
             value={albumId || 'all'}
             onChange={(e) => {
               const v = e.target.value === 'all' ? 0 : Number(e.target.value)
-              setPage(1)
               const next = new URLSearchParams(searchParams)
               if (v) next.set('album_id', String(v))
               else next.delete('album_id')
@@ -620,12 +616,12 @@ export function GalleryPage() {
 
         {data && (data.total > pageSize || page > 1) && (
           <div className="flex items-center justify-center gap-3 pt-4">
-            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+            <Button size="sm" variant="outline" data-gallery-page="prev" disabled={page <= 1 || batchBusy} onClick={() => setPage(page - 1)}>
               <ChevronLeft className="size-3.5" />
               {t('skin.previous')}
             </Button>
             <span className="text-xs text-muted-foreground">{t('skin.pageOf', { page, total: totalPages })}</span>
-            <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+            <Button size="sm" variant="outline" data-gallery-page="next" disabled={page >= totalPages || batchBusy} onClick={() => setPage(page + 1)}>
               {t('skin.next')}
               <ChevronRight className="size-3.5" />
             </Button>

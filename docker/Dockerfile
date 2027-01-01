@@ -8,6 +8,7 @@ COPY web/package.json web/pnpm-lock.yaml* ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     npm install -g pnpm@10.33.0 && pnpm install --frozen-lockfile
 
+COPY internal/skin/kit/v1.js /internal/skin/kit/v1.js
 COPY web/ .
 RUN pnpm build && mv dist /web-dist
 

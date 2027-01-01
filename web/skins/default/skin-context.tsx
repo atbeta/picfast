@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { getKit, type SkinUser } from './kit-types'
 
 export interface SkinImage {
@@ -163,6 +164,13 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
   const kit = getKit()
   const [items, setItems] = useState<QueueItem[]>([])
   const [completedVersion, setCompletedVersion] = useState(0)
+  const qc = useQueryClient()
+  useEffect(() => kit.gallery.onChange((kind) => {
+    if (kind !== 'upload') return
+    setCompletedVersion((v) => v + 1)
+    void qc.invalidateQueries({ queryKey: ['skin-albums'] })
+    void qc.invalidateQueries({ queryKey: ['skin-album-cover-images'] })
+  }), [kit, qc])
   const localSeq = useRef(0)
   const itemsRef = useRef<QueueItem[]>([])
   const handlesRef = useRef(new Map<number, { handle: { cancel: (id?: number) => void }; kitId: number }>())
@@ -193,7 +201,6 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
         if (lid == null) return
         handlesRef.current.delete(lid)
         setItems((prev) => prev.map((it) => (it.localId === lid ? { ...it, status: 'done', progress: 100, result: res } : it)))
-        setCompletedVersion((v) => v + 1)
       },
       onFileError: (err, item) => {
         const lid = byKitId.get(item.id)

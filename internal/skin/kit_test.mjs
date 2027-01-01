@@ -155,6 +155,68 @@ function createEnv(bootOverrides = {}, sharedStorage = null) {
 const tick = () => new Promise((r) => setTimeout(r, 5))
 
 async function run() {
+  // Gallery scope is independent of filter insertion order and distinguishes
+  // private visibility from no filter. Superseded errors cannot replace data.
+  {
+    const env = createEnv()
+    const { gallery } = env.kit
+    const a = gallery.query({ tag_ids: [2, 4], permission: 0, keyword: '' }, 24, 2)
+    const b = gallery.query({ permission: 0, tag_ids: '2,4' }, 24, 1)
+    assert.equal(a.filterKey, b.filterKey)
+    assert.notEqual(a.scope, b.scope)
+    assert.notEqual(a.filterKey, gallery.query({ tag_ids: '2,4' }, 24).filterKey)
+    assert.notEqual(a.filterKey, gallery.query(b.params, 60).filterKey)
+    assert.equal(gallery.pageCount({ total: 61 }, 24), 3)
+    assert.equal(gallery.pageCount({ total: 0 }, 24), 1)
+
+    const pending = []
+    env.setFetchHandler((url) => new Promise(resolve => pending.push({
+      params: new URL(url, 'https://site.test').searchParams,
+      success: total => resolve({ body: { status: true, data: { total, items: [] } } }),
+      fail: () => resolve({ status: 500, body: { message: 'list failed' } }),
+    })))
+    const load = gallery.createLoader(24)
+    const slow = load({ album_id: 1 }, 2)
+    const failed = load({ album_id: 1 }, 3)
+    const changed = load({ album_id: 2 }, 3)
+    assert.equal(pending[2].params.get('page'), '1')
+    pending[2].success(61)
+    assert.equal((await changed).page, 1)
+    pending[0].success(1)
+    pending[1].fail()
+    assert.equal(await slow, null)
+    assert.equal(await failed, null)
+    assert.equal(pending.length, 3, 'stale response must not request another page')
+
+    const shrunk = load({ album_id: 2 }, 3)
+    pending[3].success(48)
+    await tick()
+    assert.equal(pending[4].params.get('page'), '2')
+    assert.equal(pending[4].params.get('album_id'), '2')
+    pending[4].success(48)
+    assert.equal((await shrunk).page, 2)
+    const current = load({ album_id: 2 }, 1)
+    pending[5].fail()
+    await assert.rejects(current, /list failed/)
+  }
+
+  {
+    const env = createEnv()
+    const changes = []
+    const unsubscribe = env.kit.gallery.onChange(kind => changes.push(kind))
+    env.setFetchHandler(async url => {
+      if (url.endsWith('/missing')) return { status: 404, body: { message: 'missing' } }
+      return { body: { status: true, data: { deleted: 0, failed: 1 } } }
+    })
+    await env.kit.images.update('one', { permission: 0 })
+    await env.kit.images.remove('one')
+    await env.kit.images.batchRemove(['missing'])
+    await assert.rejects(env.kit.images.remove('missing'), /missing/)
+    unsubscribe()
+    await env.kit.images.remove('two')
+    assert.deepEqual(changes, ['update', 'remove'])
+  }
+
   // 1. Contract surface & locale fallback
   {
     const env = createEnv()
@@ -212,6 +274,8 @@ async function run() {
       if (url === '/api/v1/strategies') return { status: 200, body: { status: true, data: [{ id: 4, name: 'local', strategy_type: 'local' }] } }
       throw new Error('unexpected url ' + url + ' ' + init.method)
     })
+    const changes = []
+    env.kit.gallery.onChange(kind => changes.push(kind))
     for (const albumId of [9, null]) {
       const result = await env.kit.images.batchMove(['k1', 'k2'], albumId)
       assert.equal(result.moved, 1)
@@ -221,6 +285,7 @@ async function run() {
       assert.deepEqual(JSON.parse(move.body), { keys: ['k1', 'k2'], album_id: albumId })
     }
     await env.kit.images.batchRemove(['k1', 'k2'])
+    assert.deepEqual(changes, ['batchMove', 'batchMove', 'batchRemove'])
     const tagList = await env.kit.tags.list()
     assert.ok(Array.isArray(tagList) && tagList[0].name === 'sky', 'tags.list returns array from data')
     const strats = await env.kit.strategies.list()
@@ -237,6 +302,8 @@ async function run() {
       if (url === '/api/v1/users/me') return { status: 200, body: { status: true, data: { id: 1, name: 'Beta' } } }
       throw new Error('unexpected fetch in upload test: ' + url)
     })
+    const changes = []
+    env.kit.gallery.onChange(kind => changes.push(kind))
     const cancelledErrs = []
     const f1 = { name: 'a.png', size: 10 }
     const f2 = { name: 'b.png', size: 20 }
@@ -273,6 +340,12 @@ async function run() {
     }
     const uploaded = await h2
     assert.equal(uploaded.length, 2)
+    assert.deepEqual(changes, ['upload'], 'one notification per successful batch and none for cancellation')
+    h2.add([f1])
+    await tick()
+    env.MockXHR.instances.at(-1).complete(201, { status: true, data: { key: 'extra' } })
+    await h2.done
+    assert.deepEqual(changes, ['upload', 'upload'], 'adding to an idle handle starts a new batch')
     assert.equal(env.kit.link(uploaded[0], 'markdown'), '![](https://img/abc.png)')
     assert.equal(env.kit.link(uploaded[0], 'url'), 'https://img/abc.png')
     assert.equal(env.kit.link(uploaded[0], '![{name}]({url})'), '![a.png](https://img/abc.png)')

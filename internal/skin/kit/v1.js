@@ -328,6 +328,7 @@
     var active = 0;
     var cursor = 0;
     var waiters = [];
+    var notified = 0;
 
     var handle = {
       items: items,
@@ -367,6 +368,10 @@
 
     function flushIfIdle() {
       if (!isIdle()) return;
+      if (results.length > notified) {
+        notified = results.length;
+        galleryChanged('upload');
+      }
       var ws = waiters.splice(0);
       ws.forEach(function (w) { w(results.slice()); });
     }
@@ -633,6 +638,73 @@
     return container;
   }
 
+  // BEGIN shared gallery model
+  // No DOM dependency. Older Kit v1 servers use the same implementation
+  // bundled by sync-skin-menus.mjs in the standalone skin packages.
+  function galleryModel(list) {
+    function pageSize(size) {
+      return Number.isInteger(size) && size > 0 && size <= 100 ? size : 20;
+    }
+
+    function query(filters, size, page) {
+      var params = { page_size: pageSize(size) };
+      Object.keys(filters || {}).sort().forEach(function (key) {
+        if (key === 'page' || key === 'page_size') return;
+        var value = filters[key];
+        if (Array.isArray(value)) value = value.join(',');
+        if (value !== undefined && value !== null && value !== '') params[key] = value;
+      });
+      var filterKey = JSON.stringify(params);
+      params.page = Number.isInteger(page) && page > 0 ? page : 1;
+      return { params: params, filterKey: filterKey, scope: JSON.stringify(params) };
+    }
+
+    function pageCount(data, size) {
+      return Math.max(1, data.total_pages || Math.ceil(data.total / pageSize(size)) || 1);
+    }
+
+    function createLoader(size) {
+      var ticket = 0, filterKey;
+      return function (filters, target) {
+        var id = ++ticket;
+        var request = query(filters, size, target);
+        if (filterKey && filterKey !== request.filterKey) request = query(filters, size, 1);
+        filterKey = request.filterKey;
+
+        function fetchPage(q) {
+          return list(q.params).then(function (data) {
+            if (id !== ticket) return null;
+            var pages = pageCount(data, size);
+            if (q.params.page > pages) return fetchPage(query(q.params, size, pages));
+            return { data: data, page: q.params.page, pages: pages, scope: q.scope };
+          }, function (err) {
+            if (id !== ticket) return null;
+            throw err;
+          });
+        }
+        return fetchPage(request);
+      };
+    }
+
+    return { query: query, pageCount: pageCount, createLoader: createLoader };
+  }
+  // END shared gallery model
+
+  var galleryListeners = [];
+  function galleryChanged(kind) {
+    galleryListeners.slice().forEach(function (listener) {
+      // A rendering error must never turn a successful write into a retry.
+      try { listener(kind); } catch (err) { console.error(err); }
+    });
+  }
+
+  function imageMutation(kind, promise) {
+    return promise.then(function (result) {
+      if (kind !== 'batchRemove' || result.deleted > 0) galleryChanged(kind);
+      return result;
+    });
+  }
+
   var images = {
     list: function (params) {
       var p = Object.assign({}, params || {});
@@ -646,18 +718,27 @@
       return api('/public/images/' + encodeURIComponent(key));
     },
     update: function (key, patch) {
-      return api('/images/' + encodeURIComponent(key), { method: 'PATCH', body: patch || {} });
+      return imageMutation('update', api('/images/' + encodeURIComponent(key), { method: 'PATCH', body: patch || {} }));
     },
     remove: function (key) {
-      return api('/images/' + encodeURIComponent(key), { method: 'DELETE' });
+      return imageMutation('remove', api('/images/' + encodeURIComponent(key), { method: 'DELETE' }));
     },
     batchMove: function (keys, albumId) {
-      return api('/images/batch-move', { method: 'POST', body: { keys: keys, album_id: albumId } });
+      return imageMutation('batchMove', api('/images/batch-move', { method: 'POST', body: { keys: keys, album_id: albumId } }));
     },
     batchRemove: function (keys) {
-      return api('/images/batch-delete', { method: 'POST', body: { keys: keys } });
+      return imageMutation('batchRemove', api('/images/batch-delete', { method: 'POST', body: { keys: keys } }));
     },
   };
+
+  var gallery = Object.assign(galleryModel(images.list), {
+    onChange: function (listener) {
+      galleryListeners.push(listener);
+      return function () {
+        galleryListeners = galleryListeners.filter(function (fn) { return fn !== listener; });
+      };
+    },
+  });
 
   var albums = {
     list: function (params) {
@@ -714,6 +795,7 @@
     imageSrc: imageSrc,
     thumbSrc: thumbSrc,
     images: images,
+    gallery: gallery,
     albums: albums,
     tags: tags,
     strategies: strategies,

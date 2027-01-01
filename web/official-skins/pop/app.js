@@ -169,7 +169,7 @@
     format: 'url',
     images: [],
     albums: [],
-    albumId: 0,
+    albumId: Number(new URLSearchParams(location.search).get('album_id')) || 0,
     keyword: '',
     selected: {},
     selectedCount: 0,
@@ -289,13 +289,72 @@
   // END shared account menu
 
   // BEGIN shared gallery pager
+  // No DOM dependency. Older Kit v1 servers use the same implementation
+  // bundled by sync-skin-menus.mjs in the standalone skin packages.
+  function galleryModel(list) {
+    function pageSize(size) {
+      return Number.isInteger(size) && size > 0 && size <= 100 ? size : 20;
+    }
+
+    function query(filters, size, page) {
+      var params = { page_size: pageSize(size) };
+      Object.keys(filters || {}).sort().forEach(function (key) {
+        if (key === 'page' || key === 'page_size') return;
+        var value = filters[key];
+        if (Array.isArray(value)) value = value.join(',');
+        if (value !== undefined && value !== null && value !== '') params[key] = value;
+      });
+      var filterKey = JSON.stringify(params);
+      params.page = Number.isInteger(page) && page > 0 ? page : 1;
+      return { params: params, filterKey: filterKey, scope: JSON.stringify(params) };
+    }
+
+    function pageCount(data, size) {
+      return Math.max(1, data.total_pages || Math.ceil(data.total / pageSize(size)) || 1);
+    }
+
+    function createLoader(size) {
+      var ticket = 0, filterKey;
+      return function (filters, target) {
+        var id = ++ticket;
+        var request = query(filters, size, target);
+        if (filterKey && filterKey !== request.filterKey) request = query(filters, size, 1);
+        filterKey = request.filterKey;
+
+        function fetchPage(q) {
+          return list(q.params).then(function (data) {
+            if (id !== ticket) return null;
+            var pages = pageCount(data, size);
+            if (q.params.page > pages) return fetchPage(query(q.params, size, pages));
+            return { data: data, page: q.params.page, pages: pages, scope: q.scope };
+          }, function (err) {
+            if (id !== ticket) return null;
+            throw err;
+          });
+        }
+        return fetchPage(request);
+      };
+    }
+
+    return { query: query, pageCount: pageCount, createLoader: createLoader };
+  }
+
   // Shared by standalone Kit v1 packages. The skin owns the grid and filters.
-  function galleryPager(host, size, render) {
+  var stopGalleryUpdates;
+  function galleryPager(host, size, render, clearSelection) {
+    var model = pf.gallery || galleryModel(function (params) { return pf.api('/images', { params: params }); });
+    var fetchPage = model.createLoader(size);
+    if (stopGalleryUpdates) stopGalleryUpdates();
+    if (pf.gallery) {
+      stopGalleryUpdates = pf.gallery.onChange(function (kind) {
+        if (host.isConnected) load(kind === 'upload' ? 1 : page, false);
+      });
+    }
     var zh = /^zh/i.test(pf.locale());
     var bar = document.createElement('nav');
     bar.setAttribute('aria-label', zh ? '图库分页' : 'Gallery pages');
     bar.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:28px 0';
-    var page = 1, pages = 1, request = 0, filters = {}, retry = null;
+    var page = 1, pages = 1, filters = {}, retry = null;
     function button(action, text, click) {
       var el = document.createElement('button');
       el.type = 'button';
@@ -312,36 +371,44 @@
     bar.appendChild(label);
     var next = button('next', zh ? '下一页' : 'Next', function () { load(retry || page + 1, true); });
     function load(target, scroll) {
-      var ticket = ++request;
       prev.disabled = next.disabled = true;
-      pf.api('/images', { params: Object.assign({}, filters, { page: target, page_size: size }) }).then(function (data) {
-        if (ticket !== request || !host.isConnected) return;
-        pages = Math.max(1, data.total_pages || Math.ceil(data.total / size) || 1);
-        if (target > pages) return load(pages, scroll);
-        page = target;
-        render(data);
+      if (clearSelection) clearSelection();
+      host.replaceChildren();
+      host.setAttribute('aria-busy', 'true');
+      fetchPage(filters, target).then(function (result) {
+        if (!result || !host.isConnected) return;
+        page = result.page;
+        pages = result.pages;
+        render(result.data);
         retry = null;
         next.textContent = zh ? '下一页' : 'Next';
         label.textContent = page + ' / ' + pages;
         if (pages > 1) host.after(bar);
         else bar.remove();
         if (scroll) host.scrollIntoView({ block: 'start' });
+        ready();
       }).catch(function () {
-        if (ticket !== request || !host.isConnected) return;
+        if (!host.isConnected) return;
         label.textContent = zh ? '加载失败' : 'Load failed';
         host.after(bar);
         next.textContent = zh ? '重试' : 'Retry';
         retry = target;
-      }).finally(function () {
-        if (ticket !== request) return;
+        ready();
+      });
+      function ready() {
+        host.setAttribute('aria-busy', 'false');
         prev.disabled = page <= 1;
         next.disabled = !retry && page >= pages;
         prev.style.opacity = prev.disabled ? '0.45' : '1';
         next.style.opacity = next.disabled ? '0.45' : '1';
-      });
+      }
     }
     return function (params) {
       filters = params || {};
+      var url = new URL(location.href);
+      if (filters.album_id) url.searchParams.set('album_id', filters.album_id);
+      else url.searchParams.delete('album_id');
+      if (url.href !== location.href) history.replaceState(history.state, '', url);
       load(1, false);
     };
   }
@@ -568,7 +635,14 @@
 
   // ---------------- Gallery ----------------
 
+  function clearGallerySelection() {
+    state.selected = {};
+    state.selectedCount = 0;
+    updateDock();
+  }
+
   function loadGallery() {
+    clearGallerySelection();
     pf.session().then(function (u) {
       state.user = u; state.sessionReady = true;
       updateChrome();
@@ -646,8 +720,9 @@
       galleryPager(grid, 48, function (d) {
         state.images = d.items || [];
         renderGrid();
-      })({ album_id: state.albumId || undefined, keyword: state.keyword || undefined });
+      }, clearGallerySelection)({ album_id: state.albumId || undefined, keyword: state.keyword || undefined });
 
+      state.renderGalleryGrid = renderGrid;
       function renderGrid() {
         grid.innerHTML = '';
         if (!state.images.length) {
@@ -711,7 +786,7 @@
         });
         return b;
       })(),
-      h('button', { class: 'btn-pop secondary', type: 'button', text: t('clearSel'), onclick: function () { state.selected = {}; loadGallery(); } }),
+      h('button', { class: 'btn-pop secondary', type: 'button', text: t('clearSel'), onclick: function () { clearGallerySelection(); state.renderGalleryGrid(); } }),
     ]);
     document.body.appendChild(dock);
   }
@@ -722,7 +797,7 @@
       onDone: function (f, res) {
         confetti();
         toast(pf.locale().toLowerCase().indexOf('zh') === 0 ? '上传好啦！' : 'Uploaded!');
-        if (state.route === 'gallery') {
+        if (!pf.gallery && state.route === 'gallery') {
           loadGallery();
         }
       },
@@ -764,9 +839,9 @@
               class: 'btn-pop danger', type: 'button', text: t('del'),
               onclick: function () {
                 if (!window.confirm(t('confirmDel'))) return;
-                pf.api('/images/' + encodeURIComponent(item.key), { method: 'DELETE' }).then(function () {
+                pf.images.remove(item.key).then(function () {
                   root.innerHTML = '';
-                  loadGallery();
+                  if (!pf.gallery || state.route !== 'gallery') loadGallery();
                 });
               },
             }),

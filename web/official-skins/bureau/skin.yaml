@@ -1,7 +1,7 @@
 id: bureau
 name: 商务 Bureau
 description: Formal client-delivery workspace — structured project dossiers, restrained navy styling and clear image metadata for professional teams.
-version: 1.0.3
+version: 1.0.4
 author: PicFast
 homepage: https://github.com/atbeta/picfast
 min_skin_api: 1

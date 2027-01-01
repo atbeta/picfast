@@ -924,11 +924,15 @@ async function main() {
 
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: memberStorageState })
-    for (const sid of ['pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'bureau', 'mono']) {
+    for (const sid of ['default', 'pop', 'muse', 'lumen', 'tint', 'editorial', 'pixel', 'bureau', 'mono']) {
       const page = await ctx.newPage()
       try {
         await checkGalleryPagination(page, BASE, sid)
-        check(true, '[' + sid + '] gallery reaches item 61 and returns to page one')
+        check(true, '[' + sid + '] gallery reaches item 61, refreshes uploads and switches albums')
+        if (sid === 'pixel') {
+          await checkGalleryPagination(page, BASE, sid, true)
+          check(true, '[pixel] standalone gallery supports Kit v1 without pf.gallery')
+        }
       } catch (e) {
         check(false, '[' + sid + '] gallery pagination', e.message)
       } finally {
