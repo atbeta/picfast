@@ -73,7 +73,8 @@
     }
     var dark = pf.theme() === 'dark';
     var brand = el('a', { class: 'brand', href: '/' });
-    pf.renderBrand(brand);
+    if (typeof pf.renderBrand === 'function') pf.renderBrand(brand);
+    else brand.textContent = pf.boot.app_name || 'PicFast';
     root.appendChild(el('header', { class: 'topbar' },
       brand,
       el('nav', { class: 'nav' },
@@ -94,11 +95,11 @@
         })
       )
     ));
-    pf.renderHeaderLinks(root.querySelector('.nav'));
+    if (typeof pf.renderHeaderLinks === 'function') pf.renderHeaderLinks(root.querySelector('.nav'));
     root.appendChild(el('main', { class: 'wrap' }, content));
     var footer = el('footer');
     root.appendChild(footer);
-    pf.renderFooter(footer);
+    if (typeof pf.renderFooter === 'function') pf.renderFooter(footer);
   }
 
   // Upload dropzone with per-file progress and cancellation.
@@ -205,11 +206,11 @@
   function renderHome() {
     var box = el('div');
     var customContent = el('div');
-    pf.renderHomeContent(customContent, { showHero: false });
+    if (typeof pf.renderHomeContent === 'function') pf.renderHomeContent(customContent, { showHero: false });
     renderShell([
       el('div', { class: 'hero' },
-        el('h1', { text: pf.content('title') || pf.boot.app_name || 'PicFast' }),
-        el('p', { class: 'muted', text: pf.content('subtitle') || pf.boot.site_description || '' })
+        el('h1', { text: (typeof pf.content === 'function' && pf.content('title')) || pf.boot.app_name || 'PicFast' }),
+        el('p', { class: 'muted', text: (typeof pf.content === 'function' && pf.content('subtitle')) || pf.boot.site_description || '' })
       ),
       customContent,
       box

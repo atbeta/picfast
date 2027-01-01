@@ -455,7 +455,9 @@
 
   function updateChrome() {
     var appName = (pf.boot.app_name || 'PicFast').trim() || 'PicFast';
-    pf.renderBrand(document.getElementById('brand'), { uppercase: true });
+    var brand = document.getElementById('brand');
+    if (typeof pf.renderBrand === 'function') pf.renderBrand(brand, { uppercase: true });
+    else brand.textContent = appName.toUpperCase();
     var tagMap = { gallery: t('galleryTag'), image: 'SPECIMEN', home: t('homeTag'), albums: 'ALBUMS / 02', tags: 'TAGS / 03', upload: 'INTAKE / 04' };
     document.getElementById('routeTag').textContent = tagMap[route] || 'BENCH';
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
@@ -477,7 +479,7 @@
     nav.appendChild(h('a', { href: '/albums', text: t('navAlbums'), class: route === 'albums' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/tags', text: t('navTags'), class: route === 'tags' ? 'active' : '' }));
     nav.appendChild(h('a', { href: '/upload', text: t('navUpload'), class: route === 'upload' ? 'active' : '' }));
-    pf.renderHeaderLinks(nav);
+    if (typeof pf.renderHeaderLinks === 'function') pf.renderHeaderLinks(nav);
     renderAccountMenu(state.user);
   }
 

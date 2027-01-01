@@ -65,6 +65,10 @@ settings:             # 可选，后台据此自动生成皮肤设置表单
 
 支持 `text`、`textarea`、`boolean`、`color`、`select`、`number`；可声明 `default`、`required`、`placeholder`、`options`、`min`、`max`。保存接口会按当前皮肤 Schema 重新校验，未知字段拒绝；皮肤通过 `pf.boot.settings` 读取解析后的配置和默认值。
 
+**兼容旧版 Kit v1**　旧版服务会拒绝包含 `settings` 的清单。需要兼容旧服务器的皮肤可将设置定义写入与 `skin.yaml` 同级的 `skin.settings.json`，文件内容为 JSON 数组，最大 64 KiB。示例见 [Pop 设置定义](../web/official-skins/pop/skin.settings.json)。两种方式只能选一种。旧版忽略独立文件，皮肤应在 `pf.boot.settings` 缺失时使用自身默认值。
+
+调用 `pf.renderBrand`、`pf.renderHeaderLinks`、`pf.content` 和 `pf.renderHomeContent` 前请分别检查方法是否存在。旧版保留站名、基础导航和皮肤自带首页文案。可参考 [Starter](../internal/skin/starter/app.js)。
+
 - `skin.yaml` 采用**严格字段校验**（`additionalProperties: false` + Go `KnownFields`）：未知字段或字段名拼写错误（如写成 `route:`）会在安装/加载时直接报错并给出提示。
 - `capabilities` 含义（仅作告知展示，不改变权限边界）：
   - `guest-upload`：支持匿名访客上传（`pf.upload` 未登录时走 `POST /api/v1/upload`）。

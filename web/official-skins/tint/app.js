@@ -353,7 +353,9 @@
   // END shared gallery pager
 
   function applyHeader() {
-    pf.renderBrand(document.getElementById('brand'));
+    var brand = document.getElementById('brand');
+    if (typeof pf.renderBrand === 'function') pf.renderBrand(brand);
+    else brand.textContent = (pf.boot.app_name || 'PicFast');
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
     var nodes = document.querySelectorAll('[data-i18n]');
     Array.prototype.forEach.call(nodes, function (n) {
@@ -364,7 +366,7 @@
     Array.prototype.forEach.call(links, function (a) {
       a.classList.toggle('active', a.getAttribute('data-route') === cur);
     });
-    pf.renderHeaderLinks(document.getElementById('nav'));
+    if (typeof pf.renderHeaderLinks === 'function') pf.renderHeaderLinks(document.getElementById('nav'));
     renderAccountMenu(state.user);
   }
 

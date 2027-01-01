@@ -48,7 +48,7 @@ export function HomePage() {
   const hasUncopied = items.some((it) => it.status === 'done' && !copiedIds.has(it.localId))
 
   useEffect(() => {
-    const render = () => kit.renderHomeContent(homeContentRef.current, { showHero: false })
+    const render = () => kit.renderHomeContent?.(homeContentRef.current, { showHero: false })
     render()
     return kit.onLocaleChange(render)
   }, [kit, loading])
@@ -173,9 +173,9 @@ export function HomePage() {
   }
 
   const doneItems = items.filter((it) => it.status === 'done' && it.result)
-  const homeEyebrow = kit.content('eyebrow')
-  const homeTitle = kit.content('title')
-  const homeSubtitle = kit.content('subtitle')
+  const homeEyebrow = kit.content?.('eyebrow')
+  const homeTitle = kit.content?.('title')
+  const homeSubtitle = kit.content?.('subtitle')
   const isSingle = items.length === 1
   const onlyItem = items[0]
 

@@ -369,6 +369,26 @@ async function main() {
   }
   check(localOfficial.every((entry) => entry.endsWith(':200')), 'Current local official packages overlay registry versions before brand matrix', localOfficial.join(','))
   await setActiveSkin('pop')
+  // Upgrading the active package must initialize the new switches before a reload.
+  const previousPop = path.join(tmpRoot, 'previous-pop')
+  fs.mkdirSync(previousPop)
+  fs.writeFileSync(path.join(previousPop, 'skin.yaml'), 'id: pop\nname: Pop\nversion: 1.3.5\nroutes: [home]\n')
+  fs.writeFileSync(path.join(previousPop, 'index.html'), '<html><body>Pop</body></html>')
+  const uploadPop = async dir => {
+    const [response] = await Promise.all([
+      guest.waitForResponse(r => r.url().endsWith('/api/v1/admin/skins/install') && r.request().method() === 'POST'),
+      guest.setInputFiles('input[type="file"][accept*=".zip"]', { name: 'pop.zip', mimeType: 'application/zip', buffer: packDir(dir) }),
+    ])
+    check(response.ok(), 'Install Pop package ' + path.basename(dir))
+  }
+  await uploadPop(previousPop)
+  await guest.reload({ waitUntil: 'networkidle' })
+  const switches = guest.locator('form').filter({ hasText: 'Confetti celebrations' }).locator('[role=switch]')
+  check(await switches.count() === 0, 'Old Pop has no settings form')
+  await uploadPop(path.resolve(__dirname, '../web/official-skins/pop'))
+  await switches.first().waitFor({ state: 'visible', timeout: 8000 })
+  const values = await switches.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-checked')))
+  check(values.length === 2 && values.every(v => v === 'true'), 'Active Pop upgrade shows both default settings immediately')
   const popSettings = await adminApi('PUT', '/admin/skins/settings', { settings: { confetti: false, sticker_shadows: false } })
   check(popSettings.status === 200 && popSettings.data.skin_settings.pop.confetti === false, 'Manifest-driven Pop settings persist through admin API', JSON.stringify(popSettings))
   await setActiveSkin('default')
@@ -438,6 +458,31 @@ async function main() {
   for (const s of skins) {
     try {
     await setActiveSkin(s.id)
+
+    // Independently installed packages can outlive the server's Kit version.
+    const legacy = await browser.newPage()
+    try {
+      const errors = []
+      legacy.on('pageerror', e => errors.push(e.message))
+      await legacy.route('**/_skin-kit/v1.js', async route => {
+        const response = await route.fetch()
+        const body = await response.text() + `
+          for (const key of ['renderBrand', 'renderHeaderLinks', 'content', 'renderHomeContent']) delete window.PicFastKit[key];
+          for (const key of ['logo_url', 'logo_dark_url', 'settings', 'interface_config', 'experience_config']) delete window.PicFastKit.boot[key];
+        `
+        await route.fulfill({ response, body })
+      })
+      const home = await legacy.goto(BASE + '/', { waitUntil: 'networkidle' })
+      const fallback = await legacy.evaluate(() => ({
+        name: document.querySelector('header')?.textContent.toLowerCase().includes('e2e brand'),
+        oldKit: !window.PicFastKit?.renderBrand,
+        upload: !!document.querySelector('input[type=file]'),
+      }))
+      check(home.headers()['x-picfast-skin'] === s.id && fallback.oldKit && fallback.name && fallback.upload && !errors.length,
+        `[${s.id}] home supports Kit v1 without personalization helpers`, JSON.stringify({ fallback, errors }))
+    } finally {
+      await legacy.close()
+    }
 
     // Guest home check
     await guestHttp.get(BASE + '/') // keep session fresh (not used for cookies)

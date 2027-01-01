@@ -73,6 +73,8 @@ routes:                  # REQUIRED: non-empty subset of [home, gallery, upload,
   - gallery
 ```
 
+For compatibility with older Kit v1 servers, omit the inline `settings` key. Put the same array in `skin.settings.json` beside `skin.yaml` (64 KiB maximum). Older servers ignore the extra file and reject unknown YAML keys. Supply defaults when `pf.boot.settings` is missing. Check for `pf.renderBrand`, `pf.renderHeaderLinks`, `pf.content` and `pf.renderHomeContent` individually. Keep a text site name, core navigation and local home copy available without them.
+
 Capability meanings (declare honestly so admins know what your scripts can do):
 - `guest-upload`: anonymous upload via `pf.upload` / `POST /api/v1/upload`.
 - `member-upload`: member upload via `pf.upload` / `POST /api/v1/images`.

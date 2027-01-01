@@ -416,11 +416,13 @@
   }
 
   function updateChrome() {
-    pf.renderBrand(document.getElementById('brand'));
+    var brand = document.getElementById('brand');
+    if (typeof pf.renderBrand === 'function') pf.renderBrand(brand);
+    else brand.textContent = (pf.boot.app_name || 'PicFast');
     document.getElementById('langBtn').textContent = pf.locale().toLowerCase().indexOf('zh') === 0 ? 'EN' : '中';
     document.getElementById('themeBtn').textContent = pf.theme() === 'dark' ? '☀' : '☾';
     buildNav();
-    pf.renderHeaderLinks(document.getElementById('nav'));
+    if (typeof pf.renderHeaderLinks === 'function') pf.renderHeaderLinks(document.getElementById('nav'));
   }
 
   document.getElementById('langBtn').addEventListener('click', function () {

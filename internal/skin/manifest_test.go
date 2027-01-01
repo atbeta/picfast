@@ -107,3 +107,48 @@ func TestInstallZipRejectsUnsafeArchives(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsFileCompatibility(t *testing.T) {
+	const manifest = "id: portable\nroutes: [home]\n"
+	const schema = `[{"key":"effects","label":"Effects","type":"boolean","default":true}]`
+	for _, prefix := range []string{"", "portable/"} {
+		archive := buildZip(t, map[string]string{
+			prefix + "skin.yaml":  manifest,
+			prefix + "index.html": "ok",
+			prefix + settingsFile: schema,
+		})
+		inspected, err := InspectZipManifest(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installed, err := InstallZip(archive, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range []*Manifest{inspected, installed} {
+			if len(m.Settings) != 1 || ResolveSettings(m.Settings, nil)["effects"] != true {
+				t.Fatalf("missing schema for %q: %+v", prefix, m.Settings)
+			}
+		}
+	}
+	for name, data := range map[string]string{
+		"unknown":   `[{"key":"test","type":"boolean","label":"Test","typo":1}]`,
+		"invalid":   `[{"key":"test","type":"boolean","label":"Test","default":"yes"}]`,
+		"oversized": string(bytes.Repeat([]byte(" "), maxManifestBytes)) + schema,
+		"null":      "null", "trailing": schema + schema, "both": schema,
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := manifest
+			if name == "both" {
+				raw += "settings: []\n"
+			}
+			archive := buildZip(t, map[string]string{"skin.yaml": raw, "index.html": "ok", settingsFile: data})
+			if _, err := InspectZipManifest(archive); err == nil {
+				t.Fatal("invalid schema passed inspection")
+			}
+			if _, err := InstallZip(archive, t.TempDir()); err == nil {
+				t.Fatal("invalid schema installed")
+			}
+		})
+	}
+}

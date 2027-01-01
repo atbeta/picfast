@@ -392,9 +392,9 @@ export function AdminAppearancePage() {
         </div>
       </section>
 
-      {activeSkin ? (
+      {activeSkin?.settings_schema?.length ? (
         <SkinSettingsForm
-          key={activeSkin.id}
+          key={`${activeSkin.id}@${activeSkin.version}`}
           skin={activeSkin}
           stored={skinsData?.skin_settings?.[activeSkin.id] ?? {}}
           onSaved={invalidateTheme}

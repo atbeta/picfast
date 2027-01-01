@@ -3,6 +3,7 @@ package skin
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,6 +24,7 @@ const (
 	MaxZipTotalBytes  = 100 << 20
 	MaxZipSingleBytes = 50 << 20
 	maxManifestBytes  = 64 << 10
+	settingsFile      = "skin.settings.json"
 	maxZipEntries     = MaxZipEntries
 	maxZipTotalBytes  = MaxZipTotalBytes
 	maxZipSingleBytes = MaxZipSingleBytes
@@ -159,6 +161,24 @@ func parseManifestYAML(raw []byte) (*Manifest, error) {
 	return &m, nil
 }
 
+// Older Kit v1 servers strictly reject unknown keys in skin.yaml. An
+// optional sibling file lets them install the same package without settings.
+func (m *Manifest) readSettings(r io.Reader) error {
+	if m.Settings != nil {
+		return fmt.Errorf("declare settings in either skin.yaml or %s", settingsFile)
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, maxManifestBytes+1))
+	if err != nil || len(raw) > maxManifestBytes || !json.Valid(raw) {
+		return fmt.Errorf("invalid %s", settingsFile)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m.Settings); err != nil || m.Settings == nil {
+		return fmt.Errorf("expected an array of setting schemas in %s", settingsFile)
+	}
+	return ValidateSettingSchemas(m.Settings)
+}
+
 func (m *Manifest) SupportsRoute(route string) bool {
 	for _, r := range m.Routes {
 		if r == route {
@@ -193,6 +213,22 @@ func LoadDir(dir string) (*Manifest, error) {
 		return nil, err
 	}
 	m := *mPtr
+	settingsPath := filepath.Join(dir, settingsFile)
+	if info, err := os.Lstat(settingsPath); err == nil {
+		if !info.Mode().IsRegular() || info.Size() > maxManifestBytes {
+			return nil, fmt.Errorf("invalid %s file", settingsFile)
+		}
+		f, err := os.Open(settingsPath)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		if err := m.readSettings(f); err != nil {
+			return nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
 
 	entryInfo, err := os.Lstat(filepath.Join(dir, m.Entry))
 	if err != nil || !entryInfo.Mode().IsRegular() {
@@ -272,7 +308,29 @@ func InspectZipManifest(zipPath string) (*Manifest, error) {
 	if err != nil || len(raw) > maxManifestBytes {
 		return nil, fmt.Errorf("failed to read skin.yaml")
 	}
-	return parseManifestYAML(raw)
+	m, err := parseManifestYAML(raw)
+	if err != nil {
+		return nil, err
+	}
+	settingsPath := filepath.Join(filepath.Dir(candidate.Name), settingsFile)
+	for _, file := range zr.File {
+		clean, err := cleanZipEntryName(file.Name)
+		if err != nil || clean != settingsPath {
+			continue
+		}
+		if !file.Mode().IsRegular() || file.UncompressedSize64 > maxManifestBytes {
+			return nil, fmt.Errorf("invalid %s file", settingsFile)
+		}
+		f, err := file.Open()
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		if err := m.readSettings(f); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
 }
 
 func cleanZipEntryName(name string) (string, error) {

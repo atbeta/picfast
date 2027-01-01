@@ -1,0 +1,16 @@
+[
+  {
+    "key": "confetti",
+    "label": "Confetti celebrations",
+    "description": "Show a confetti burst after successful uploads.",
+    "type": "boolean",
+    "default": true
+  },
+  {
+    "key": "sticker_shadows",
+    "label": "Sticker shadows",
+    "description": "Keep the bold offset shadows on cards and buttons.",
+    "type": "boolean",
+    "default": true
+  }
+]
